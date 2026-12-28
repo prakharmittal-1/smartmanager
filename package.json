@@ -1,0 +1,12 @@
+{
+  "name": "box-register",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "node test/calc.test.cjs && node --test test/api.test.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}
