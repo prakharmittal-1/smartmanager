@@ -39,6 +39,7 @@
     login: async (name, password) => { const { salt } = await call('salt', { name }); user = (await call('login', { name, key: await stretch(password, salt) })).user; },
     logout: async () => { try { await call('logout', {}); } finally { location.reload(); } },
     people: { list: async () => (await call('people')).people, add: async (name, role, password) => call('people', { name, role, ...(await fresh(password)) }), password: async (name, password) => call('password', { name, ...(await fresh(password)) }), remove: name => call('remove', { name }) },
+    changes: async () => (await call('changes')).changes,
     collection: c => ({ onSnapshot: f => subs.push([c, f]) }),
     doc: key => ({ set: d => save('set', key, d), update: d => save('update', key, d), delete: () => save('delete', key) }),
     start: async lost => { losing.push(lost); tick(); return sync(); },

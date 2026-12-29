@@ -34,7 +34,7 @@ A daily production register for a corrugated box factory in India. The owner is 
 ## Data
 Documents in the table `docs`, one per id:
 `parties {name}` · `items {party,name,bl,bw,bh,w,l,g1,g2,g3,s0,b0,off}` (sizes `bl,bw,bh,w,l` are stored in decimal inches: 83 sut is 10.375) · `orders {item,qty,date,done?}` · `settings/limits {wt,waste,over}` · `days/YYYY-MM-DD {e:{orderId:{made,wt,used,boxes,wip,out,t1,t2,h[]}}, c:{itemId:{s,b}}, x:{id:{cat,amt,note}}, raddi, closed}`.
-Every write is also kept in the table `log` with the person's name.
+Every write is also kept in the table `log` with the person's name, and so are changes to logins (`col` is `people`, never a password). Owners read it as short lines under **Setup → Changes** (`changes()` in `src/worker.js`, `changeLines()` in `public/app.js`).
 
 ## Working on it
 - `npm install`, then `npm test` before every push. `npm run dev` opens it locally with its own empty database.

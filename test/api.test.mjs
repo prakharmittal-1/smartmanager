@@ -67,6 +67,14 @@ test('only changes since the last read are sent, deletes included', async () => 
 test('every change is in the log with the name of the person', async () => {
   const { log } = (await call(owner, 'log')).body; assert.ok(log.some(x => x.who === 'ramesh' && x.col === 'days')); assert.ok(log.some(x => x.op === 'delete' && JSON.parse(x.data).name === 'One'));
 });
+test('the list of changes shows old and new values, for owners only, and never a password', async () => {
+  await write(owner, 'set', 'orders', 'z1', { item: 'i', qty: 1000 }); await write(owner, 'update', 'orders', 'z1', { qty: 1200 }); await write(owner, 'delete', 'orders', 'z1');
+  const r = await call(owner, 'changes'), L = r.body.changes.filter(c => c.id === 'z1'); assert.equal(r.status, 200);
+  assert.deepEqual(L.map(c => [c.op, c.who, c.was?.qty ?? null, c.data.qty]), [['delete', 'Manager', 1200, 1200], ['update', 'Manager', 1000, 1200], ['set', 'Manager', null, 1000]]);
+  assert.ok(r.body.changes.some(c => c.col === 'people' && c.op === 'add' && c.data.label === 'Ramesh'));
+  assert.ok(!JSON.stringify(r.body).includes(salt) && !JSON.stringify(r.body).includes(key('123456')));
+  assert.equal((await call(worker, 'changes')).status, 403); assert.equal((await call(null, 'changes')).status, 401);
+});
 test('requests from another site are refused', async () => {
   assert.equal((await call(owner, 'write', { op: 'set', col: 'parties', id: 'z', data: {} }, { origin: 'https://example.com' })).status, 403); assert.equal((await call(owner, 'write', { op: 'set', col: 'parties', id: 'z', data: {} }, { 'x-register': '' })).status, 403);
 });

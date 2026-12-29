@@ -51,7 +51,7 @@ function put(col, id, patch) {
   if (!db || mode !== 'ready') return Promise.reject({ code: 'offline' });
   const key = col + '/' + id;
   const job = (queue.get(key) || Promise.resolve()).catch(() => {}).then(() => {
-    const ref = db.doc(key); return saved[col].has(id) ? ref.update(patch) : ref.set(patch);
+    const ref = db.doc(key); return col === 'days' || saved[col].has(id) ? ref.update(patch) /* a day may already be started on another phone: always add to it */ : ref.set(patch);
   });
   queue.set(key, job); return job;
 }
@@ -309,19 +309,46 @@ function viewParties() {
 
 /* ---------- setup ---------- */
 function viewSetup() {
-  if (!S.parties.size) return startCard() + (sample ? '' : `<div style="margin-top:32px">${peopleBox() + copyBox()}</div>`);
+  if (!S.parties.size) return startCard() + (sample ? '' : `<div style="margin-top:32px">${peopleBox() + changesBox() + copyBox()}</div>`);
   const L = limits();
   return `<div class="row between"><h2>Parties and items</h2><button class="main" data-do="party">Add a party</button></div>
   ${parties().map(p => { const list = items(p.id, true); return `<section><div class="row between"><h2>${esc(p.name)}</h2><div class="row"><button class="text" data-do="party" data-id="${esc(p.id)}">Change name</button><button data-do="item" data-party="${esc(p.id)}">Add an item</button></div></div>
     <div class="list">${list.length ? list.map(it => { return `<div class="item"><h3>${esc(it.name)}${it.off ? ' <span class="pill">Not in use</span>' : ''}</h3>
       <p class="sub">${it.bl ? `Box ${dim(it.bl)} × ${dim(it.bw)} × ${dim(it.bh)}. ` : ''}Sheet ${dim(it.w)} × ${dim(it.l)} ${UNIT}, GSM ${esc(Calc.layers(it).join(' / '))} (top / middle / bottom), sheet weight ${nf(Calc.sheetWeight(it))} g. Opening: ${nf(it.s0)} sheets, ${nf(it.b0)} boxes.</p>
       <div class="row"><button data-do="order" data-item="${esc(it.id)}">Register an order</button><button data-do="count" data-id="${esc(it.id)}">Count stock</button><button data-do="item" data-id="${esc(it.id)}">Change item</button></div></div>`; }).join('') : '<p class="sub">No items yet.</p>'}</div></section>`; }).join('')}
-  <section class="zone"><div class="row between"><div><h2>Normal wastage and limits</h2><p>Normal wastage in printing, folding and gluing: <b>${L.waste}%</b>. A second look is asked for above this, when weight is ${L.wt}% away from sheet weight, or when boxes are ${L.over}% over the order.</p></div><button data-do="limits">Change limits</button></div></section>${sample ? '' : peopleBox() + copyBox()}`;
+  <section class="zone"><div class="row between"><div><h2>Normal wastage and limits</h2><p>Normal wastage in printing, folding and gluing: <b>${L.waste}%</b>. A second look is asked for above this, when weight is ${L.wt}% away from sheet weight, or when boxes are ${L.over}% over the order.</p></div><button data-do="limits">Change limits</button></div></section>${sample ? '' : peopleBox() + changesBox() + copyBox()}`;
 }
 let people = [];
 const loadPeople = () => Store.people.list().then(p => { people = p; draw(); }, () => {});
 const peopleBox = () => `<section><div class="row between"><h2>People who can sign in</h2><button data-do="person">Add a person</button></div>
   <div class="list">${people.map(p => `<div class="item"><h3>${esc(p.label)}${p.name === Store.user.name ? ' <span class="pill">You</span>' : ''}</h3><p class="sub">${p.role === 'owner' ? 'Owner: sees and changes everything.' : 'Factory person: daily entry and orders only.'}</p><div class="row"><button data-do="password" data-id="${esc(p.name)}">New password</button>${p.name === Store.user.name ? '' : `<button class="bad" data-do="unperson" data-id="${esc(p.name)}">Remove</button>`}</div></div>`).join('')}</div></section>`;
+const changesBox = () => `<section class="zone"><div class="row between"><div><h2>Changes</h2><p>Who changed what, and when.</p></div><button data-do="changes">See changes</button></div></section>`;
+/* One saved change as short lines: what it was and what it is now. */
+function changeLines({ op, col, id, data, was, name, item }) {
+  const v = x => x === null || x === undefined || x === '' ? 'blank' : typeof x === 'number' ? nf(x, Number.isInteger(x) ? 0 : 1) : String(x), it = i => S.items.get(i)?.name || 'removed item';
+  const diff = (F, a, b) => F.filter(([k]) => k in b && (a[k] ?? null) !== (b[k] ?? null)).map(([k, l, f = v]) => `${l} ${f(a[k])} to ${f(b[k])}`), full = (F, b) => F.filter(([k]) => b[k]).map(([k, l, f = v]) => `${l} ${f(b[k])}`);
+  const one = (what, F, a, b) => { if (!b) return a ? [`${what}: deleted${full(F, a).length ? ` (${full(F, a).join(', ')})` : ''}`] : []; if (!a) return [`${what}: added${full(F, b).length ? `, ${full(F, b).join(', ')}` : ''}`]; const d = diff(F, a, b); return d.length ? [`${what}: ${d.join(', ')}`] : []; };
+  if (col === 'people') return [op === 'add' ? `Login of ${data.label}: added as ${data.role === 'owner' ? 'Owner' : 'Factory person'}` : `Login of ${id}: ${op === 'password' ? 'new password' : 'removed'}`];
+  const gone = op === 'delete', now = gone ? null : data;
+  if (col === 'parties') return one(`Party ${name}`, [['name', 'name']], was, now).map(s => gone || !was ? s.replace(/(, | \()name .*$/, '') : s);
+  if (col === 'items') {
+    const flat = i => i && { ...i, size: i.bl ? [i.bl, i.bw, i.bh].map(dim).join(' × ') : undefined, gsm: Calc.layers(i).join(' / ') };
+    return one(`Item ${name}`, [...(was && now ? [['name', 'name']] : []), ['party', 'party', pname], ['size', 'size'], ['gsm', 'GSM'], ['s0', 'opening sheets'], ['b0', 'opening boxes'], ...(was && now ? [['off', 'not in use', x => x ? 'yes' : 'no']] : [])], flat(was), flat(now));
+  }
+  if (col === 'orders') return one(`Order of ${it(item)}`, [['qty', 'boxes'], ['date', 'date', nice], ...(was && now ? [['done', 'complete', x => x ? 'yes' : 'no']] : [])], was, now);
+  if (col === 'settings') return one('Limits', [['waste', 'normal wastage %'], ['wt', 'weight %'], ['over', 'boxes over order %']], was || (now ? Calc.LIMITS : null), now);
+  if (col !== 'days') return [];
+  const D = nice(id), each = (k, what, F) => Object.keys({ ...(gone ? was?.[k] : now[k]) }).flatMap(i => one(`${D}, ${what(i, was?.[k]?.[i] || now?.[k]?.[i])}`, F, was?.[k]?.[i] || null, now?.[k]?.[i] || null));
+  return [...each('e', i => it(S.orders.get(i)?.item), [['made', 'sheets made'], ['wt', 'weight'], ['used', 'sheets used'], ['boxes', 'boxes made'], ['wip', 'in process'], ['out', 'boxes sent'], ['t1', 'start'], ['t2', 'finish']]),
+    ...each('x', (i, x) => `expense ${x?.cat || ''}`, [['cat', 'category'], ['amt', '₹'], ['note', 'note']]), ...each('c', i => `stock count of ${it(i)}`, [['s', 'sheets'], ['b', 'boxes']]),
+    ...(now && 'raddi' in now && (was?.raddi ?? null) !== now.raddi ? [`${D}, raddi: ${v(was?.raddi)} to ${v(now.raddi)} kg`] : []), ...(now && 'closed' in now && !was?.closed !== !now.closed ? [`${D}: day ${now.closed ? 'closed' : 'reopened'}`] : [])];
+}
+let changeList = null, changeMax = 20;
+const loadChanges = () => { changeList = null; changeMax = 20; Store.changes().then(L => { changeList = L.flatMap(c => changeLines(c).map(text => ({ at: new Date(c.at), who: c.who, text }))); liveNow(); }, e => { closeForm(); toast(why(e)); }); };
+function changeHtml() {
+  if (!changeList) return '<p>Loading…</p>'; if (!changeList.length) return '<p>No changes yet.</p>'; let d = '';
+  return changeList.slice(0, changeMax).map(c => { const t = nice(iso(c.at)), head = t === d ? '' : `<h3>${d = t}</h3>`; return `${head}<p class="chg"><b>${c.at.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}, ${esc(c.who)}</b><br>${esc(c.text)}</p>`; }).join('') + (changeList.length > changeMax ? '<button type="button" data-do="morechanges">Show more</button>' : '');
+}
 const copyBox = () => `<section class="zone"><div class="row between"><div><h2>Copy of all data</h2><p>Download a copy every week and keep it safe. You can also bring a copy back in.</p></div><div class="row"><button data-do="keep">Download a copy</button><button data-do="bring">Bring in a copy</button></div></div></section>`;
 
 /* ---------- drawing the page ---------- */
@@ -420,6 +447,7 @@ const FORMS = {
     del: a => { const D = days().map(d => d.date === ui.day ? { ...d, c: { ...d.c, [a.id]: null } } : d), bad = short(Calc.book(S.items.get(a.id), orders(), D)); if (bad) { toast(`Cannot delete. It would not fit the entry of ${nice(bad.date)}.`); return; } return put('days', ui.day, { c: { [a.id]: null } }); } },
   limits: { html: () => { const L = limits(); return `<h2 id="dt">Normal wastage and limits</h2>${field('waste', 'Normal wastage in printing, folding and gluing (%)', '', L.waste, 'Extra sheets for every 100 boxes. Also added to sheets still to make.', { dec: 1 })}${field('wt', 'Weight away from sheet weight (%)', '', L.wt, '', { dec: 1 })}${field('over', 'Boxes over the order (%)', '', L.over, '', { dec: 1 })}${actions('Save limits')}`; },
     save: () => { const v = { wt: num('wt'), waste: num('waste'), over: num('over') }; if (fail(Object.keys(v).filter(f => !(v[f] >= 0 && v[f] !== null)).map(f => ({ f, m: 'Enter a percentage.' })))) return; return put('settings', 'limits', v); } },
+  changes: { html: () => { loadChanges(); return `<h2 id="dt">Changes</h2><p class="hint small">Latest first.</p><div id="live"></div><div class="act"><button type="button" class="main" data-do="cancel">Close</button></div>`; }, live: changeHtml, save: () => {} },
   person: { html: () => `<h2 id="dt">Add a person</h2>${field('who', 'Name', 'नाम', '', '', { text: 1 })}${field('role', 'What they can do', '', '', '', { opts: opt('entry', 'Factory person: daily entry and orders only') + opt('owner', 'Owner: sees and changes everything') })}${field('pass', 'Password', 'पासवर्ड', '', PASSNOTE, { text: 1 })}${actions('Add person')}`,
     save: () => { const name = raw('who'), pass = raw('pass'); if (fail([...(name ? [] : [{ f: 'who', m: 'Enter a name.' }]), ...passwordOk(pass, raw('role'))])) return; return Store.people.add(name, raw('role'), pass).then(loadPeople); } },
   password: { html: a => `<h2 id="dt">New password for ${esc(people.find(p => p.name === a.id)?.label)}</h2>${field('pass', 'New password', 'नया पासवर्ड', '', PASSNOTE, { text: 1 })}${actions('Save password')}`,
@@ -475,6 +503,7 @@ document.addEventListener('click', e => {
   if (k === 'cancel') closeForm();
   else if (k === 'del') { if (b.dataset.sure) run(() => FORMS[dlg.kind].del(dlg.args), 'Deleted'); else { b.dataset.sure = 1; b.textContent = 'Tap again to delete'; } }
   else if (k === 'erase') { if (b.dataset.sure) FORMS[b.dataset.kind].del({ id })?.then(() => toast('Deleted'), x => toast(why(x))); else { b.dataset.sure = 1; b.textContent = 'Tap again to delete / फिर दबाएं'; } }
+  else if (k === 'morechanges') { changeMax += 20; liveNow(); }
   else if (k === 'goday') { ui.day = b.dataset.day; location.hash = 'entry'; }
   else if (k === 'sample') startSample(); else if (k === 'endsample') endSample();
   else if (k === 'prev' || k === 'next') { ui.day = shift(ui.day, k === 'prev' ? -1 : 1); draw(true); }

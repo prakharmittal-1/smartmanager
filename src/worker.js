@@ -83,6 +83,25 @@ async function write(db, user, { op, col, id, data }) {
   throw new Refuse(409, 'busy');
 }
 
+/* ---------- list of changes ---------- */
+// The log keeps only what was sent, so the old values are found by going through the earlier changes of the same document.
+const CHANGES = 100;
+const note = (db, who, op, id, data) => db.prepare("INSERT INTO log (at, who, op, col, id, data) VALUES (?, ?, ?, 'people', ?, ?)").bind(new Date().toISOString(), who, op, id, JSON.stringify(data)).run(); // never a password or a key
+const pick = (o, like) => Object.fromEntries(Object.keys(like).map(k => [k, isObj(like[k]) && isObj(o?.[k]) ? pick(o[k], like[k]) : o?.[k] ?? null]));
+async function changes(db) {
+  const [last, all, users] = (await db.batch([
+    db.prepare('SELECT n FROM log ORDER BY n DESC LIMIT ?').bind(CHANGES),
+    db.prepare('SELECT n, at, who, op, col, id, data FROM log WHERE EXISTS (SELECT 1 FROM (SELECT col AS c, id AS i FROM log ORDER BY n DESC LIMIT ?) WHERE c = col AND i = id) ORDER BY n').bind(CHANGES),
+    db.prepare('SELECT name, label FROM users'),
+  ])).map(r => r.results), from = last.at(-1)?.n ?? 0, label = new Map(users.map(u => [u.name, u.label])), now = new Map(), out = [];
+  for (const { n, at, who, op, col, id, data } of all) {
+    const key = col + '/' + id, was = now.get(key), sent = data ? JSON.parse(data) : {};
+    if (col !== 'people') { if (op === 'delete') now.delete(key); else now.set(key, op === 'update' && was ? merge(was, sent) : sent); }
+    if (n >= from) out.push({ n, at, who: label.get(who) || who, op, col, id, data: sent, was: was ? op === 'update' ? pick(was, sent) : was : null, name: (was || sent).name, item: (was || sent).item });
+  }
+  return out.reverse();
+}
+
 /* ---------- requests ---------- */
 async function api(req, env) {
   const db = env.DB, url = new URL(req.url), path = url.pathname.slice(5), post = req.method === 'POST';
@@ -96,7 +115,7 @@ async function api(req, env) {
   if (post && path === 'salt') { const { name } = cleanName(body.name), u = await db.prepare('SELECT salt FROM users WHERE name = ?').bind(name).first(); return json({ salt: u?.salt ?? (await sha((await db.prepare("SELECT v FROM meta WHERE k = 'pepper'").first()).v + name)).slice(0, 32) }); }
   if (post && path === 'first') { // the first login of a new register becomes the owner; it works only once
     const { name, label } = cleanName(body.name), r = await db.prepare("INSERT INTO users SELECT ?, ?, 'owner', ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)").bind(name, label, HEX(body.salt, 32), await sha(HEX(body.key, 64))).run();
-    if (!r.meta.changes) throw new Refuse(403, 'not_allowed'); return signIn(db, req, { name, label, role: 'owner' });
+    if (!r.meta.changes) throw new Refuse(403, 'not_allowed'); await note(db, name, 'add', name, { label, role: 'owner' }); return signIn(db, req, { name, label, role: 'owner' });
   }
   if (post && path === 'login') {
     const { name } = cleanName(body.name), key = HEX(body.key, 64), keys = [[`${name}|${req.headers.get('cf-connecting-ip') || ''}`, TRIES], [name, NAME_TRIES]]; await guard(db, keys);
@@ -117,13 +136,14 @@ async function api(req, env) {
   if (!post && path === 'people') return json({ people: (await db.prepare('SELECT name, label, role FROM users ORDER BY role DESC, name').all()).results });
   if (post && path === 'people') {
     const { name, label } = cleanName(body.name), role = body.role === 'owner' ? 'owner' : 'entry';
-    const r = await db.prepare('INSERT OR IGNORE INTO users VALUES (?, ?, ?, ?, ?)').bind(name, label, role, HEX(body.salt, 32), await sha(HEX(body.key, 64))).run(); if (!r.meta.changes) throw new Refuse(409, 'name_taken'); return json({ ok: true });
+    const r = await db.prepare('INSERT OR IGNORE INTO users VALUES (?, ?, ?, ?, ?)').bind(name, label, role, HEX(body.salt, 32), await sha(HEX(body.key, 64))).run(); if (!r.meta.changes) throw new Refuse(409, 'name_taken'); await note(db, user.name, 'add', name, { label, role }); return json({ ok: true });
   }
   if (post && path === 'password') { // a new password signs that person out everywhere else
     const { name } = cleanName(body.name), [r] = await db.batch([db.prepare('UPDATE users SET salt = ?, hash = ? WHERE name = ?').bind(HEX(body.salt, 32), await sha(HEX(body.key, 64)), name), db.prepare('DELETE FROM sessions WHERE name = ? AND hash <> ?').bind(name, user.session), db.prepare('DELETE FROM tries WHERE k = ?1 OR k LIKE ?1 || \'|%\'').bind(name)]);
-    if (!r.meta.changes) throw new Refuse(404, 'bad_request'); return json({ ok: true });
+    if (!r.meta.changes) throw new Refuse(404, 'bad_request'); await note(db, user.name, 'password', name, {}); return json({ ok: true });
   }
-  if (post && path === 'remove') { const { name } = cleanName(body.name); if (name === user.name) throw new Refuse(400, 'own_login'); await db.batch([db.prepare('DELETE FROM users WHERE name = ?').bind(name), db.prepare('DELETE FROM sessions WHERE name = ?').bind(name)]); return json({ ok: true }); }
+  if (post && path === 'remove') { const { name } = cleanName(body.name); if (name === user.name) throw new Refuse(400, 'own_login'); const [r] = await db.batch([db.prepare('DELETE FROM users WHERE name = ?').bind(name), db.prepare('DELETE FROM sessions WHERE name = ?').bind(name)]); if (r.meta.changes) await note(db, user.name, 'remove', name, {}); return json({ ok: true }); }
+  if (!post && path === 'changes') return json({ changes: await changes(db) });
   if (!post && path === 'log') return json({ log: (await db.prepare('SELECT n, at, who, op, col, id, data FROM log ORDER BY n DESC LIMIT 200').all()).results });
   throw new Refuse(404, 'bad_request');
 }
