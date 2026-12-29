@@ -1,11 +1,11 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "box-register",
+  "name": "smartmanager",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
-  // No database_id on purpose: Cloudflare creates the database on the first deploy and keeps using it.
-  "d1_databases": [{ "binding": "DB", "database_name": "box-register" }],
+  // The live database with the real factory data. Do not change this id.
+  "d1_databases": [{ "binding": "DB", "database_name": "box-register", "database_id": "30ce2dcb-75d0-4efc-a940-d13c434a6a74" }],
   // Previews of unfinished changes would write to the real register, so they are off.
   "preview_urls": false,
   "observability": { "enabled": true }

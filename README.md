@@ -2,12 +2,17 @@
 
 Daily production register for a corrugated box factory: orders, sheets, boxes, wastage and stock.
 
-## Put it live (once)
-1. Make a free account at https://dash.cloudflare.com
-2. Open **Workers & Pages**, choose **Create application**, then **GitHub**, and select this repository.
-3. Keep the settings as they are (deploy command `npx wrangler deploy`) and press **Save and Deploy**. The database is created by itself.
-4. If the settings offer builds for other branches, turn that off, so that only `main` goes live.
-5. Open the web address it shows, ending in `.workers.dev`, **straight away** and create the owner login. The first person to do this becomes the owner.
+## Put it live
+The register is at https://smartmanager.prakharmittal476.workers.dev
+
+It goes live from the owner's computer, not through Cloudflare's GitHub connection. In this folder:
+1. Only the first time on a computer: `npm install`, then `npx wrangler login`. Press **Allow** in the browser, signed in to the Cloudflare account that holds the register.
+2. `npm test`. Go on only if everything passes.
+3. `npm run deploy`
+
+The database id is saved in `wrangler.jsonc`, so every update uses the same data. Pushing to GitHub only keeps a copy of the code. Keep the GitHub connection off in Cloudflare (**smartmanager → Settings → Builds → Disconnect**), otherwise every push also goes live.
+
+On a new, empty register the first person to open the address becomes the owner. Create the owner login straight away.
 
 ## Give it to the factory
 1. In **Setup**, under People who can sign in, press **Add a person**, choose Factory person and set a password.

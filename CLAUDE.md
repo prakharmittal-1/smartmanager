@@ -36,7 +36,8 @@ Every write is also kept in the table `log` with the person's name.
 
 ## Working on it
 - `npm install`, then `npm test` before every push. `npm run dev` opens it locally with its own empty database.
-- **Main goes live by itself**: Cloudflare deploys every push to `main`. Work on a branch, and merge only when the tests pass.
+- **It goes live from the owner's computer** with `npm run deploy` (once per computer: `npx wrangler login`), not through Cloudflare's GitHub connection. Pushing to `main` must not put anything live. Deploy only when the tests pass and the owner has asked for it.
+- The Worker is `smartmanager` and its database id is in `wrangler.jsonc`. Do not change either: the real data is there.
 - Real factory data is in the live database. Never write a change that deletes or renames stored fields without a safe path for old entries.
 - Permissions are checked in `src/worker.js`. Hiding a button is not enough.
 - Test pages at 360 px width first. Labels for the factory person need Hindi beside English.
