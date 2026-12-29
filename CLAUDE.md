@@ -18,8 +18,10 @@ A daily production register for a corrugated box factory in India. The owner is 
 - Left-over sheets and boxes of a finished order go to **free stock** of that item. The next order still opens at 0 and draws from free stock only when it runs short, shown separately.
 - **Raddi** is all the wastage (cutting, printing, folding, gluing), one weight per day for the whole factory. Never ask for it by party or order.
 - Sheets left over from one client's order are never shown as another order's opening.
+- **Saved daily entries have Edit and Delete** (also stock counts, raddi and expenses). A closed day must be reopened first, and a delete that would make a later entry impossible is refused.
 
 ## Not confirmed by the owner yet
+- That only the owner may edit or delete a saved entry. The factory person can add, not change. This is `touchesSaved` in `src/worker.js` and `tools2` in `public/app.js`.
 - That the wavy middle layer takes 1.5 times its length.
 - That 10% means 10 extra sheets per 100 boxes, not 10 of every 100 sheets.
 

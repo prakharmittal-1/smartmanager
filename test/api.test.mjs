@@ -46,6 +46,15 @@ test('two entries on the same day are merged, also when they arrive together', a
   const R = await Promise.all(Array.from({ length: 6 }, (_, i) => write(i % 2 ? owner : worker, 'update', 'days', '2026-12-28', { e: { ['p' + i]: { made: i + 1 } } }))); assert.deepEqual([...new Set(R.map(r => r.status))], [200]);
   const d = (await read(owner)).docs.find(x => x.id === '2026-12-28').data; assert.equal(d.e.o1.made, 100); for (let i = 0; i < 6; i++) assert.equal(d.e['p' + i].made, i + 1);
 });
+test('the factory person can add to a day, and only the owner can edit or delete what is saved', async () => {
+  const D = '2026-12-27', put = (sid, d, op = 'update') => write(sid, op, 'days', D, d).then(r => r.status);
+  assert.equal(await put(worker, { e: { o1: { made: 10 } }, x: { x1: { cat: 'Labour', amt: 5 } }, c: { i1: { s: 1, b: 1 } }, raddi: 4 }), 200);
+  for (const d of [{ e: { o1: { made: 11 } } }, { e: { o1: null } }, { e: { o2: { made: 1 }, o1: null } }, { x: { x1: null } }, { c: { i1: { s: 2, b: 1 } } }, { raddi: 5 }, { raddi: null }]) assert.equal(await put(worker, d), 403, JSON.stringify(d));
+  assert.equal(await put(worker, {}, 'set'), 403); assert.equal(await put(worker, { e: { o2: { made: 7 } } }), 200);
+  assert.equal(await put(owner, { e: { o1: { made: 11 } } }), 200); assert.equal(await put(owner, { e: { o1: null }, raddi: null }), 200);
+  const d = (await read(owner)).docs.find(x => x.id === D).data; assert.equal(d.e.o1, null); assert.equal(d.e.o2.made, 7); assert.equal(d.x.x1.amt, 5);
+  assert.equal(await put(worker, { e: { o1: { made: 12 } }, raddi: 6 }), 200); // after the owner deletes it, it can be entered again
+});
 test('wrong values are refused', async () => {
   for (const e of [{ made: '<b>5</b>' }, { used: -1 }, { boxes: 'ten' }, { t1: 'now' }]) assert.equal((await write(worker, 'update', 'days', '2026-12-29', { e: { o1: e } })).status, 400);
   assert.equal((await write(worker, 'update', 'days', 'today', { raddi: 1 })).status, 400); assert.equal((await write(worker, 'update', 'days', '2026-12-29', { other: 1 })).status, 400); assert.equal((await write(owner, 'set', 'secrets', 'a', {})).status, 400);

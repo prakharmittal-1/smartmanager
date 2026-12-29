@@ -62,12 +62,15 @@ function checkDay(d) { // numbers must be numbers, whoever sends them
     && Object.values(d.x || {}).every(v => v === null || (isObj(v) && amount(v.amt)));
   if (!ok) throw new Refuse(400, 'bad_day');
 }
+// Someone who is not the owner may add to a day, but not change or remove what is already saved in it.
+const touchesSaved = (old, d) => ['e', 'c', 'x'].some(k => isObj(d[k]) && Object.keys(d[k]).some(id => old[k]?.[id])) || ('raddi' in d && typeof old.raddi === 'number');
 async function write(db, user, { op, col, id, data }) {
   if (!COLLECTIONS.includes(col) || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id) || !['set', 'update', 'delete'].includes(op) || (op !== 'delete' && !isObj(data))) throw new Refuse(400, 'bad_request');
   if (user.role !== 'owner' && (!ENTRY_MAY_WRITE.includes(col) || op === 'delete')) throw new Refuse(403, 'not_allowed');
   if (col === 'days' && !/^\d{4}-\d\d-\d\d$/.test(id)) throw new Refuse(400, 'bad_request');
   for (let tries = 0; tries < 6; tries++) { // two people saving the same day at once: read again and merge again
     const old = await db.prepare('SELECT data, rev, deleted FROM docs WHERE col = ? AND id = ?').bind(col, id).first(), rev = old?.rev ?? 0;
+    if (user.role !== 'owner' && old && !old.deleted && (op === 'set' || touchesSaved(JSON.parse(old.data), data))) throw new Refuse(403, 'not_allowed');
     const next = op === 'delete' ? '{}' : JSON.stringify(op === 'update' && old && !old.deleted ? merge(JSON.parse(old.data), data) : data);
     if (next.length > MAX_DOC) throw new Refuse(413, 'too_big');
     if (col === 'days' && op !== 'delete') checkDay(JSON.parse(next));
