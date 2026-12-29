@@ -3,7 +3,7 @@
 Item 1 was asked for by the owner and is done. The rest is a suggested order. Do one at a time, and let the factory use it before starting the next.
 
 ## Done
-1. **Sizes only in sut.** One whole number for length, width and height, and every size shown in sut.
+1. **One box per measurement.** First built as a full number in sut, then changed by the owner to inch.sut: 16.2 means 16 inches and 2 sut.
 
 ## Easier daily entry
 2. **One screen for the whole day.** All running orders in one list. Fill down the page and save once.

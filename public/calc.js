@@ -11,6 +11,13 @@
   const JOINT = 1.5, tidy = v => Math.round(v * 1e4) / 1e4;
   const sheetSize = (bl, bw, bh) => ({ w: tidy(bw + bh), l: tidy(2 * (bl + bw) + JOINT) });
 
+  /* Sizes are typed and shown as inch.sut: 16.2 is 16 inches and 2 sut, not a decimal. 8 sut = 1 inch, so the digit is 0 to 7.
+     readSize gives inches, null when empty and NaN when it is not a size. */
+  const SUT = 8;
+  const readSize = s => { s = String(s ?? '').trim().replace(/[०-९]/g, c => c.charCodeAt(0) - 0x966); if (!s) return null; const m = /^(\d*)(?:\.([0-7]?))?$/.exec(s); return m && (m[1] || m[2]) ? Number(m[1] || 0) + Number(m[2] || 0) / SUT : NaN; };
+  const inSut = v => Math.round(v * SUT * 100) / 100;
+  const showSize = v => { const t = inSut(v); return Number.isInteger(t) ? `${Math.floor(t / SUT)}.${t % SUT}` : `${t} sut`; };
+
   /* One corrugated sheet is made from 3.5 times its own area of paper: top 1, wavy middle 1.5, bottom 1.
      Weight in grams = area x (top GSM + 1.5 x middle GSM + bottom GSM) / 1,550 (square inches in a square metre).
      With the same GSM in all layers this is area x 3.5 x GSM / 1,550. */
@@ -151,6 +158,6 @@
     return { errors, warns, row };
   }
 
-  const api = { sheetSize, JOINT, PLY, WAVE, layers, paperArea, sheetWeight, mins, book, total, pct, split, finished, runningOn, needs, check, LIMITS, FIELDS };
+  const api = { sheetSize, readSize, showSize, inSut, SUT, JOINT, PLY, WAVE, layers, paperArea, sheetWeight, mins, book, total, pct, split, finished, runningOn, needs, check, LIMITS, FIELDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Calc = api;
 })(typeof window !== 'undefined' ? window : globalThis);
