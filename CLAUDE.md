@@ -9,7 +9,7 @@ A daily production register for a corrugated box factory in India. The owner is 
 
 ## Rules agreed with the owner. Do not change them without asking him
 - One **sheet** = one corrugated 3-ply sheet. One sheet makes one box. No printing stage and no jali.
-- **All sizes are typed and shown as one full number in sut. No inches anywhere on the screen.** 8 sut = 1 inch. The factory says "83 sut", not "10 inch 3 sut". The code still uses an inch box and a sut box: changing it is item 1 in `ROADMAP.md`.
+- **All sizes are typed and shown as one full number in sut. No inches anywhere on the screen.** 8 sut = 1 inch. The factory says "83 sut", not "10 inch 3 sut". The data stays in decimal inches; `public/app.js` changes it only when reading a form (÷ 8) and when showing (× 8).
 - Sheet width = box width + box height. Sheet length = 2 × (box length + box width) + 12 sut (12 sut = 1.5 inches).
 - Sheet weight in g = width × length × (top GSM + 1.5 × middle GSM + bottom GSM) ÷ 1,550, with width and length in inches. With both in sut, divide by 99,200 instead (1,550 × 64). The three layers can have different GSM (85, 100, 105, 120, 140). The weight is of the full sheet, before cutting.
 - **Ideal** is calculated (one sheet per box made). **Actual** = opening in process + sheets used − closing in process.

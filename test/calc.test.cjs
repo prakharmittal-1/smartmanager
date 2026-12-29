@@ -2,6 +2,8 @@
 const C=require('../public/calc.js'),A=require('assert'),near=(a,b,t=0.05)=>A(Math.abs(a-b)<=t,`${a} vs ${b}`);
 const it={id:'a',...C.sheetSize(10,10,10),g1:120,g2:120,g3:120,s0:0,b0:0};
 A.deepEqual(C.sheetSize(10,10,10),{w:20,l:41.5});near(C.sheetWeight(it),224.9);near(C.sheetWeight({...it,g1:140,g2:100,g3:120}),219.55);
+// the owner's two examples, typed in sut: 80 x 80 x 80 and 83 x 64 x 52
+for(const [box,sheet] of [[[80,80,80],[160,332]],[[83,64,52],[116,306]]]){const z=C.sheetSize(...box.map(v=>v/8));A.deepEqual([z.w*8,z.l*8],sheet);}
 for(const g of [85,100,105,120,140])near(C.sheetWeight({...it,g1:g,g2:g,g3:g})/1000,20*41.5*3.5*g/1550000,1e-12);
 A.equal(C.mins('09:20','13:05'),225);A.equal(C.mins('23:20','00:10'),50);A.equal(C.mins('','10:00'),null);
 // one order of 1,000 boxes, followed to the end: a full ledger
