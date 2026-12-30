@@ -4,7 +4,7 @@
   let rev = 0, user = null, loaded = false, timer = 0, busy = null;
   const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
   async function call(path, body) {
-    let r; try { r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-register': '1' }, body: JSON.stringify(body) } : {}); } catch { throw { code: 'offline' }; }
+    let r; try { r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-register': '2' }, body: JSON.stringify(body) } : {}); } catch { throw { code: 'offline' }; }
     let d = {}; try { d = await r.json(); } catch { /* handled by the status */ }
     if (r.ok) return d;
     if (r.status === 401 && d.error === 'signed_out' && user) location.reload();
@@ -40,6 +40,10 @@
     logout: async () => { try { await call('logout', {}); } finally { location.reload(); } },
     people: { list: async () => (await call('people')).people, add: async (name, role, password) => call('people', { name, role, ...(await fresh(password)) }), password: async (name, password) => call('password', { name, ...(await fresh(password)) }), remove: name => call('remove', { name }) },
     changes: async () => (await call('changes')).changes,
+    ask: async (date, patch, why) => { await call('ask', { date, patch, why }); await again().catch(() => {}); },
+    takeBack: async id => { try { await call('takeback', { id }); } finally { await again().catch(() => {}); } },
+    decide: async (id, at, yes, seen) => { try { await call('decide', { id, at, yes, rev: seen }); } finally { await again().catch(() => {}); } },
+    get rev() { return rev; },
     collection: c => ({ onSnapshot: f => subs.push([c, f]) }),
     doc: key => ({ set: d => save('set', key, d), update: d => save('update', key, d), delete: () => save('delete', key) }),
     start: async lost => { losing.push(lost); tick(); return sync(); },

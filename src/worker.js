@@ -1,9 +1,11 @@
 // Sheet to box register: the server.
 // It keeps one JSON document per party, item, order and day in a D1 database, checks who is signed in,
 // and writes every change to a log. All the box calculations are in public/calc.js, not here.
+import Calc from '../public/calc.js'; // used once, to write old stock on the orders registered before 30 Dec 2026
 
 const COLLECTIONS = ['parties', 'items', 'orders', 'days', 'settings'];
-const ENTRY_MAY_WRITE = ['days']; // the factory person enters daily numbers and nothing else
+const ENTRY_MAY_WRITE = ['days']; // the factory person enters today's numbers and nothing else; the rest goes to the owner for approval
+const PAGE = '2'; // a page opened before the last big change sends another number, and cannot save until it is loaded again
 const SESSION_DAYS = 60, TRIES = 5, NAME_TRIES = 30, WAIT = 15 * 60 * 1000, MAX_DOC = 200_000;
 
 const SCHEMA = [
@@ -19,6 +21,11 @@ let ready = false;
 async function prepare(db) {
   if (ready) return;
   await db.batch([...SCHEMA.map(s => db.prepare(s)), db.prepare("INSERT OR IGNORE INTO meta VALUES ('pepper', ?)").bind(random(32))]);
+  if (!(await db.prepare("SELECT v FROM meta WHERE k = 'old_stock'").first())) { // once: each order gets the old stock it took by itself until now. Doing it twice changes nothing
+    const { results } = await db.prepare("SELECT col, id, data FROM docs WHERE deleted = 0 AND col IN ('items', 'orders', 'days')").all(), of = c => results.filter(d => d.col === c).map(d => ({ ...JSON.parse(d.data), id: d.id }));
+    for (const { id, take } of Calc.convert(of('items'), of('orders'), of('days').map(d => ({ ...d, date: d.id })))) await write(db, { name: 'register', role: 'owner' }, { op: 'update', col: 'orders', id, data: { take } });
+    await db.prepare("INSERT OR IGNORE INTO meta VALUES ('old_stock', ?)").bind(new Date().toISOString()).run();
+  }
   ready = true;
 }
 
@@ -57,20 +64,31 @@ const failed = (db, keys) => db.batch(keys.map(([k]) => db.prepare('INSERT INTO 
 const amount = v => v === null || v === undefined || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e9);
 function checkDay(d) { // numbers must be numbers, whoever sends them
   const ok = Object.keys(d).every(k => ['e', 'c', 'x', 'raddi', 'closed'].includes(k)) && amount(d.raddi) && ['e', 'c', 'x'].every(k => d[k] === undefined || isObj(d[k]))
-    && Object.values(d.e || {}).every(v => v === null || (isObj(v) && ['made', 'wt', 'used', 'boxes', 'wip', 'out'].every(k => amount(v[k])) && ['t1', 't2'].every(k => v[k] == null || /^(\d\d:\d\d)?$/.test(v[k]))))
+    && Object.values(d.e || {}).every(v => v === null || (isObj(v) && ['made', 'wt', 'used', 'boxes', 'bad', 'wip', 'out'].every(k => amount(v[k])) && ['t1', 't2'].every(k => v[k] == null || /^(\d\d:\d\d)?$/.test(v[k]))))
     && Object.values(d.c || {}).every(v => v === null || (isObj(v) && amount(v.s) && amount(v.b)))
     && Object.values(d.x || {}).every(v => v === null || (isObj(v) && amount(v.amt)));
   if (!ok) throw new Refuse(400, 'bad_day');
 }
-// Someone who is not the owner may add to a day, but not change or remove what is already saved in it.
-const touchesSaved = (old, d) => ['e', 'c', 'x'].some(k => isObj(d[k]) && Object.keys(d[k]).some(id => old[k]?.[id])) || ('raddi' in d && typeof old.raddi === 'number');
+// The factory day in India. Before 6 am the night shift still belongs to the day before.
+const today = () => { const t = new Date(Date.now() + 19800e3), day = k => new Date(t - k * 86400e3).toISOString().slice(0, 10); return t.getUTCHours() < 6 ? [day(0), day(1)] : [day(0)]; };
+// A factory person may add and change today's numbers until the day is closed. Deleting, older days and saved stock counts are for the owner.
+function mayEnter(id, old, d, op) {
+  if (op !== 'update') throw new Refuse(403, 'not_allowed');
+  const empties = ['e', 'x'].some(k => Object.entries(d[k] || {}).some(([i, v]) => { const was = old[k]?.[i]; return was && (v === null || ['made', 'boxes', 'bad', 'out', 'amt'].some(f => f in v && v[f] === null && was[f] != null)); }));
+  if (empties || ('raddi' in d && d.raddi === null && old.raddi != null) || ('closed' in d && !d.closed) || Object.keys(d.c || {}).some(i => old.c?.[i])) throw new Refuse(403, 'needs_owner');
+  if (!today().includes(id) && Object.keys(d).some(k => k !== 'closed')) throw new Refuse(403, 'needs_owner');
+}
 async function write(db, user, { op, col, id, data }) {
   if (!COLLECTIONS.includes(col) || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id) || !['set', 'update', 'delete'].includes(op) || (op !== 'delete' && !isObj(data))) throw new Refuse(400, 'bad_request');
   if (user.role !== 'owner' && (!ENTRY_MAY_WRITE.includes(col) || op === 'delete')) throw new Refuse(403, 'not_allowed');
   if (col === 'days' && !/^\d{4}-\d\d-\d\d$/.test(id)) throw new Refuse(400, 'bad_request');
   for (let tries = 0; tries < 6; tries++) { // two people saving the same day at once: read again and merge again
     const old = await db.prepare('SELECT data, rev, deleted FROM docs WHERE col = ? AND id = ?').bind(col, id).first(), rev = old?.rev ?? 0;
-    if (user.role !== 'owner' && old && !old.deleted && (op === 'set' || touchesSaved(JSON.parse(old.data), data))) throw new Refuse(403, 'not_allowed');
+    if (col === 'days' && op !== 'delete') checkDay(data);
+    if (col === 'days' && op !== 'set') { // 'set' is only for an owner who brings in a copy
+      const was = old && !old.deleted ? JSON.parse(old.data) : {}; if (was.closed && !(user.role === 'owner' && data && 'closed' in data && !data.closed)) throw new Refuse(403, 'day_closed');
+      if (user.role !== 'owner') mayEnter(id, was, data, op);
+    } else if (user.role !== 'owner') throw new Refuse(403, 'not_allowed');
     const next = op === 'delete' ? '{}' : JSON.stringify(op === 'update' && old && !old.deleted ? merge(JSON.parse(old.data), data) : data);
     if (next.length > MAX_DOC) throw new Refuse(413, 'too_big');
     if (col === 'days' && op !== 'delete') checkDay(JSON.parse(next));
@@ -81,6 +99,51 @@ async function write(db, user, { op, col, id, data }) {
     if (r.meta.changes) return json({ ok: true });
   }
   throw new Refuse(409, 'busy');
+}
+
+/* ---------- asking the owner ---------- */
+// A request is one document in 'asks': {date, patch, was, why, who, name, at, state}. The numbers of the day change only when an owner approves it.
+// Its id says what it is about, so a new request for the same thing takes the place of the old one.
+const only = o => { const k = Object.keys(o || {}); return isObj(o) && k.length === 1 ? k[0] : ''; };
+async function saveAsk(db, user, id, next, rev) {
+  const data = JSON.stringify(next), [, r] = await db.batch([
+    db.prepare("INSERT INTO log (at, who, op, col, id, data) SELECT ?, ?, 'set', 'asks', ?, ? WHERE COALESCE((SELECT rev FROM docs WHERE col = 'asks' AND id = ?), 0) = ?").bind(new Date().toISOString(), user.name, id, data, id, rev),
+    db.prepare("INSERT INTO docs (col, id, data, rev, deleted) VALUES ('asks', ?1, ?2, (SELECT MAX(n) FROM log), 0) ON CONFLICT (col, id) DO UPDATE SET data = excluded.data, rev = excluded.rev, deleted = 0 WHERE docs.rev = ?3").bind(id, data, rev),
+  ]);
+  if (!r.meta.changes) throw new Refuse(409, 'busy'); return json({ ok: true });
+}
+const getDoc = async (db, col, id) => { const d = await db.prepare('SELECT data, rev, deleted FROM docs WHERE col = ? AND id = ?').bind(col, id).first(); return { rev: d?.rev ?? 0, data: d && !d.deleted ? JSON.parse(d.data) : null }; };
+async function ask(db, user, { date, patch, why }) {
+  const k = only(patch), item = k === 'raddi' ? 'all' : only(patch?.[k]), v = k === 'raddi' ? patch.raddi : patch?.[k]?.[item];
+  if (!/^\d{4}-\d\d-\d\d$/.test(date) || date > today()[0] || !['e', 'x', 'raddi'].includes(k) || !/^[\w-]{1,30}$/.test(item) || (k !== 'raddi' && v !== null && !isObj(v)) || JSON.stringify(patch).length > 2000) throw new Refuse(400, 'bad_request');
+  checkDay(patch); const what = v === null ? 'del' : k !== 'e' ? 'all' : ['made', 'boxes', 'out'].find(f => f in v); if (!what) throw new Refuse(400, 'bad_request');
+  const id = `${date}_${k}_${item}_${what}`, old = await getDoc(db, 'asks', id), day = await getDoc(db, 'days', date);
+  return saveAsk(db, user, id, { date, patch, was: day.data ? pick(day.data, patch) : null, why: String(why ?? '').trim().slice(0, 120), who: user.name, name: user.label, at: new Date().toISOString(), state: 'wait' }, old.rev);
+}
+async function takeBack(db, user, { id }) {
+  const a = await getDoc(db, 'asks', String(id)); if (!a.data || a.data.state !== 'wait') throw new Refuse(409, 'already'); if (a.data.who !== user.name) throw new Refuse(403, 'not_allowed');
+  return saveAsk(db, user, String(id), { ...a.data, state: 'back' }, a.rev);
+}
+async function fits(db, date, order, now) { // would the changed day make stock go below zero on this day or a later one?
+  const { results } = await db.prepare("SELECT col, id, data FROM docs WHERE deleted = 0 AND col IN ('items', 'orders', 'days')").all(), of = c => results.filter(d => d.col === c).map(d => ({ ...JSON.parse(d.data), id: d.id })), orders = of('orders'), it = of('items').find(i => i.id === orders.find(o => o.id === order)?.item);
+  if (!it) return false; const days = of('days').map(d => ({ ...d, date: d.id })), was = Calc.problem(Calc.book(it, orders, days)), p = Calc.problem(Calc.book(it, orders, [...days.filter(d => d.date !== date), { ...now, date }]));
+  return !p || !!(was && was.date <= p.date);
+}
+async function decide(db, user, { id, at, yes, rev }) { // rev: how far the owner's page had read. Anything newer must be looked at first
+  id = String(id); const a = await getDoc(db, 'asks', id); if (!a.data || a.data.state !== 'wait') throw new Refuse(409, 'already'); if (a.data.at !== at) throw new Refuse(409, 'stale');
+  const next = { ...a.data, state: yes ? 'yes' : 'no', by: user.label, done: new Date().toISOString() }; if (!yes) return saveAsk(db, user, id, next, a.rev);
+  const newest = (await db.prepare("SELECT MAX(rev) AS r FROM docs WHERE col IN ('days', 'orders', 'items')").first()).r ?? 0; if (!(newest <= rev)) throw new Refuse(409, 'stale');
+  const { date, patch } = a.data, day = await getDoc(db, 'days', date), now = JSON.stringify(day.data ? merge(day.data, patch) : patch); if (now.length > MAX_DOC) throw new Refuse(413, 'too_big'); checkDay(JSON.parse(now));
+  const k = only(patch), item = k === 'raddi' ? '' : only(patch[k]), had = item && a.data.was?.[k]?.[item]; if (had && !day.data?.[k]?.[item]) throw new Refuse(409, 'gone');
+  if (k === 'e' && !(await fits(db, date, item, JSON.parse(now)))) throw new Refuse(409, 'no_fit');
+  const revOf = "COALESCE((SELECT rev FROM docs WHERE col = '%' AND id = ?), 0)", D = revOf.replace('%', 'days'), Q = revOf.replace('%', 'asks'), t = new Date().toISOString(), said = JSON.stringify(next);
+  const r = await db.batch([ // both documents change, or neither
+    db.prepare(`INSERT INTO log (at, who, op, col, id, data) SELECT ?, ?, 'update', 'days', ?, ? WHERE ${D} = ? AND ${Q} = ?`).bind(t, user.name, date, JSON.stringify(patch), date, day.rev, id, a.rev),
+    db.prepare(`INSERT INTO docs (col, id, data, rev, deleted) SELECT 'days', ?, ?, (SELECT MAX(n) FROM log), 0 WHERE ${D} = ? AND ${Q} = ? ON CONFLICT (col, id) DO UPDATE SET data = excluded.data, rev = excluded.rev, deleted = 0`).bind(date, now, date, day.rev, id, a.rev),
+    db.prepare(`INSERT INTO log (at, who, op, col, id, data) SELECT ?, ?, 'set', 'asks', ?, ? WHERE ${D} > ? AND ${Q} = ?`).bind(t, user.name, id, said, date, day.rev, id, a.rev),
+    db.prepare(`UPDATE docs SET data = ?, rev = (SELECT MAX(n) FROM log) WHERE col = 'asks' AND id = ? AND rev = ? AND ${D} > ?`).bind(said, id, a.rev, date, day.rev),
+  ]);
+  if (!r[1].meta.changes || !r[3].meta.changes) throw new Refuse(409, 'stale'); return json({ ok: true });
 }
 
 /* ---------- list of changes ---------- */
@@ -106,7 +169,7 @@ async function changes(db) {
 async function api(req, env) {
   const db = env.DB, url = new URL(req.url), path = url.pathname.slice(5), post = req.method === 'POST';
   if (!post && req.method !== 'GET') throw new Refuse(405, 'bad_request');
-  if (post && (req.headers.get('x-register') !== '1' || (req.headers.get('origin') && req.headers.get('origin') !== url.origin))) throw new Refuse(403, 'not_allowed');
+  if (post && (!req.headers.get('x-register') || (req.headers.get('origin') && req.headers.get('origin') !== url.origin))) throw new Refuse(403, 'not_allowed');
   await prepare(db);
   let body = {}; if (post) { try { body = await req.json(); } catch { throw new Refuse(400, 'bad_request'); } if (!isObj(body)) throw new Refuse(400, 'bad_request'); }
   const user = await whoIs(db, req);
@@ -130,7 +193,10 @@ async function api(req, env) {
     const since = Math.max(0, Number(url.searchParams.get('since')) || 0), { results } = await db.prepare('SELECT col, id, data, rev, deleted FROM docs WHERE rev > ? ORDER BY rev').bind(since).all();
     return json(`{"rev":${results.at(-1)?.rev ?? since},"docs":[${results.map(d => `{"col":${JSON.stringify(d.col)},"id":${JSON.stringify(d.id)},${d.deleted ? '"gone":true' : `"data":${d.data}`}}`).join(',')}]}`);
   }
+  if (post && ['write', 'ask', 'takeback', 'decide'].includes(path) && req.headers.get('x-register') !== PAGE) throw new Refuse(409, 'old_page');
   if (post && path === 'write') return write(db, user, body);
+  if (post && path === 'ask') return ask(db, user, body);
+  if (post && path === 'takeback') return takeBack(db, user, body);
 
   if (user.role !== 'owner') throw new Refuse(403, 'not_allowed');
   if (!post && path === 'people') return json({ people: (await db.prepare('SELECT name, label, role FROM users ORDER BY role DESC, name').all()).results });
@@ -143,6 +209,7 @@ async function api(req, env) {
     if (!r.meta.changes) throw new Refuse(404, 'bad_request'); await note(db, user.name, 'password', name, {}); return json({ ok: true });
   }
   if (post && path === 'remove') { const { name } = cleanName(body.name); if (name === user.name) throw new Refuse(400, 'own_login'); const [r] = await db.batch([db.prepare('DELETE FROM users WHERE name = ?').bind(name), db.prepare('DELETE FROM sessions WHERE name = ?').bind(name)]); if (r.meta.changes) await note(db, user.name, 'remove', name, {}); return json({ ok: true }); }
+  if (post && path === 'decide') return decide(db, user, body);
   if (!post && path === 'changes') return json({ changes: await changes(db) });
   if (!post && path === 'log') return json({ log: (await db.prepare('SELECT n, at, who, op, col, id, data FROM log ORDER BY n DESC LIMIT 200').all()).results });
   throw new Refuse(404, 'bad_request');

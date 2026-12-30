@@ -6,20 +6,24 @@ The items under Done were asked for by the owner. The rest is a suggested order.
 - **One box per measurement.** First built as a full number in sut, then changed by the owner to inch.sut: 16.2 means 16 inches and 2 sut.
 - **Edit and Delete** on saved daily entries, for owners.
 - **List of changes** in Setup: who changed what, and when.
+- **Three small forms** for each order, a short daily list, and typed numbers kept if the page closes.
+- **Spoiled sheets** in place of sheets used and still in process. **Old stock** added by hand. **Wastage in grams** by GSM.
+- **Summary page** with statuses, delivery dates and late orders, for printing on one page.
+- **Approval** of changes to older days and of every Delete. Closed days are locked.
+
+## To discuss with the owner
+- **Store and labour expense.**
 
 ## Easier daily entry
-2. **One screen for the whole day.** All running orders in one list. Fill down the page and save once.
-3. **Full Hindi button.** Today field names are in both languages, but warnings and most headings are only in English. Remember the choice on that phone.
-4. **Fewer boxes to fill.** Show sheets made, sheets used, boxes made and boxes sent. Keep weight, time and sheets in process behind "More".
+3. **Full Hindi button.** Today field names are in both languages, and messages are too, but most headings are only in English. Remember the choice on that phone.
 5. **"No work today" button** for an order that was not touched.
 
 ## For the owner
-6. **Delivery date on each order**, with late orders marked and the order list sorted by date.
-7. **"Today" box** at the top of Factory: boxes made, boxes sent, waste, late orders, and whether today's entry is done.
 8. **Repeat order**: the same item again, changing only the quantity.
-9. **Dispatch message**: a ready WhatsApp text for the client with item, boxes sent and balance.
+9. **Short WhatsApp message for the owner** at the end of the day.
+10. **Dispatch message**: a ready WhatsApp text for the client with item, boxes sent and balance.
 
 ## Later
-10. Entries made without internet, sent when it is back.
-11. A reminder if the day's entry is not done by evening.
-12. An automatic daily copy of the data outside the database.
+11. Entries made without internet, sent when it is back.
+12. A reminder if the day's entry is not done by evening.
+13. An automatic daily copy of the data outside the database.
