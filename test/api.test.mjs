@@ -60,10 +60,10 @@ test('the factory person changes the numbers of today, but cannot delete, and ca
 });
 test('the factory person picks the orders of the production sheet for today and later, and nothing else goes in it', async () => {
   const plan = (sid, day, d, op = 'update') => write(sid, op, 'plans', day, d).then(r => r.status);
-  assert.equal(await plan(worker, DAY(), { o: { o1: true, o2: true } }), 200); assert.equal(await plan(worker, DAY(), { o: { o1: null } }), 200); assert.equal(await plan(worker, DAY(-1), { o: { o1: true } }), 200);
-  assert.deepEqual((await doc(worker, 'plans', DAY())).o, { o1: null, o2: true });
+  assert.equal(await plan(worker, DAY(), { o: { o1: true, o2: true } }), 200); assert.equal(await plan(worker, DAY(), { o: { o1: null } }), 200); assert.equal(await plan(worker, DAY(-1), { o: { o1: true } }), 200); assert.equal(await plan(worker, DAY(), { o: { o2: 500 } }), 200);
+  assert.deepEqual((await doc(worker, 'plans', DAY())).o, { o1: null, o2: 500 });
   assert.equal(await plan(worker, DAY(2), { o: { o1: true } }), 403); assert.equal(await plan(worker, DAY(), { o: {} }, 'set'), 403); assert.equal((await write(worker, 'delete', 'plans', DAY())).status, 403); assert.equal(await plan(owner, DAY(2), { o: { o1: true } }), 200);
-  for (const d of [{ o: { o1: 5 } }, { o: 1 }, { x: 1 }, { o: { '<b>': true } }]) assert.equal(await plan(owner, DAY(), d), 400, JSON.stringify(d)); assert.equal(await plan(owner, 'soon', { o: {} }), 400);
+  for (const d of [{ o: { o1: 0 } }, { o: { o1: -5 } }, { o: { o1: 1.5 } }, { o: { o1: '5' } }, { o: { o1: false } }, { o: 1 }, { x: 1 }, { o: { '<b>': true } }]) assert.equal(await plan(owner, DAY(), d), 400, JSON.stringify(d)); assert.equal(await plan(owner, 'soon', { o: {} }), 400);
 });
 test('a closed day is locked for everybody until the owner opens it', async () => {
   const D = DAY(2), put = (sid, d, op = 'update') => write(sid, op, 'days', D, d).then(r => [r.status, r.body.error].filter(x => x !== undefined).join(' '));
@@ -134,5 +134,5 @@ test('an unknown name looks the same as a known one', async () => {
   const a = (await call(null, 'salt', { name: 'nobody' })).body.salt; assert.match(a, /^[0-9a-f]{32}$/); assert.equal((await call(null, 'salt', { name: 'nobody' })).body.salt, a);
 });
 test('the pages are served with a strict content policy', async () => {
-  const r = await fetch(BASE + '/'); assert.equal(r.status, 200); assert.match(r.headers.get('content-security-policy') || '', /script-src 'self'/); assert.match(await r.text(), /Sheet to box register/);
+  const r = await fetch(BASE + '/'); assert.equal(r.status, 200); assert.match(r.headers.get('content-security-policy') || '', /script-src 'self'/); assert.match(await r.text(), /<title>Paper Packers ERP<\/title>/); for (const f of ['icon-192.png', 'icon-512.png', 'icon-mask.png']) assert.equal((await fetch(BASE + '/' + f)).headers.get('content-type'), 'image/png');
 });

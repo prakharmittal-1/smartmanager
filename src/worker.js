@@ -69,8 +69,8 @@ function checkDay(d) { // numbers must be numbers, whoever sends them
     && Object.values(d.x || {}).every(v => v === null || (isObj(v) && amount(v.amt)));
   if (!ok) throw new Refuse(400, 'bad_day');
 }
-function checkPlan(d) { // the production sheet of a day: {o: {orderId: true}}. A removed order is null
-  if (!Object.keys(d).every(k => k === 'o') || !isObj(d.o) || !Object.entries(d.o).every(([id, v]) => /^[\w-]{1,64}$/.test(id) && (v === true || v === null))) throw new Refuse(400, 'bad_request');
+function checkPlan(d) { // the production sheet of a day: {o: {orderId: true, or a lower number of boxes for that day}}. A removed order is null
+  if (!Object.keys(d).every(k => k === 'o') || !isObj(d.o) || !Object.entries(d.o).every(([id, v]) => /^[\w-]{1,64}$/.test(id) && (v === true || v === null || (Number.isInteger(v) && v > 0 && v < 1e9)))) throw new Refuse(400, 'bad_request');
 }
 // The factory day in India. Before 6 am the night shift still belongs to the day before.
 const today = () => { const t = new Date(Date.now() + 19800e3), day = k => new Date(t - k * 86400e3).toISOString().slice(0, 10); return t.getUTCHours() < 6 ? [day(0), day(1)] : [day(0)]; };
