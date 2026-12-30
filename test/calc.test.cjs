@@ -50,6 +50,10 @@ A.deepEqual(gs.map(x=>[x.gsm,x.sheets,Math.round(x.g),x.boxes]),[['120',80,18000
 const wr=[{date:'2026-12-29',boxes:20933,waste:439,scrapKg:128.322},{date:'2026-12-30',boxes:1000,waste:0,scrapKg:0}];let w=C.wastage([{date:'2026-12-29'}],wr);A.equal(w.total,null);A.deepEqual(w.missing,['2026-12-30','2026-12-29']);
 w=C.wastage([{date:'2026-12-29',raddi:380},{date:'2026-12-31',raddi:0}],wr);near(w.total.exp,251.196,1e-9);A.deepEqual([w.total.real,w.total.days,w.total.boxes,w.missing],[380,2,20933,['2026-12-30']]);near(1000*w.total.real/w.total.boxes,18.2);A.equal(C.wastage([{date:'2026-12-29',raddi:0}],wr,'2026-12-29','2026-12-29').list[0].real,0);
 A.equal(C.needs(C.book(it,[K],[])).get('k').short,1000); // never extra sheets for wastage
+// upcoming orders and the required boxes of the production sheet
+{ const o={id:'u',item:it.id,qty:1000,date:'2026-12-10'},T=(days,x=o)=>C.book(it,[x],days).orders.get('u'),d1={date:'2026-12-10',e:{u:{made:500,wt:200,boxes:300,bad:0}}},d2={date:'2026-12-12',e:{u:{boxes:100,bad:0}}};
+A.deepEqual(['2026-12-09','2026-12-10'].map(d=>[C.upcoming(T([]),d),C.runningOn(T([]),d)]),[[true,false],[false,true]]); A.equal(C.upcoming(T([],{...o,done:'2026-12-09'}),'2026-12-08'),false);
+A.deepEqual(['2026-12-10','2026-12-11','2026-12-12','2026-12-13'].map(d=>C.toMakeOn(T([d1,d2]),d)),[1000,700,700,600]); }
 // checks. Every message is in English and Hindi
 const o1={id:'o1',item:'a',qty:5000,date:'2026-12-24'},o2={id:'o2',item:'a',qty:1000,date:'2026-12-26'};
 const ck=(part,v,d=[],date='2026-12-28',O=[o1],id='o1',L)=>{const was=d.find(x=>x.date===date)?.e?.[id]||{},r=C.check(it,O,d,date,id,{...was,...Object.fromEntries((part==='made'?['made','wt']:C.PARTS[part]).map(f=>[f,null])),...v},L,part,i=>i.toUpperCase());for(const m of [...r.errors,...r.warns])A.match(m.hi,/[\u0900-\u097f]/);return r},E=r=>r.errors.map(e=>e.f),W=r=>r.warns.map(w=>w.m);

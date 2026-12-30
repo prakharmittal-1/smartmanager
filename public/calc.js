@@ -165,6 +165,10 @@
 
   /* The day an order was finished: the day the last box left, or the day it was closed by hand. '' while it is open. */
   const finished = t => t.end;
+  /* An order whose date is still to come. It is not counted in boxes to make until that day. */
+  const upcoming = (t, date) => !t.end && t.o.date > date;
+  /* Boxes still to make at the start of a day, after old stock added that day. This is the Required Quantity on the production sheet. */
+  const toMakeOn = (t, date) => { const r = t.rows.find(x => x.date === date), p = t.rows.filter(x => x.date < date).at(-1); return Math.max(0, r ? r.make0 - r.fb : p ? p.make1 : n(t.o.qty)); };
   /* Orders to show for a day: registered by then, and not finished before it. */
   const runningOn = (t, date) => t.rows.some(r => r.date === date) || (t.o.date <= date && (!t.end || t.end > date));
 
@@ -225,6 +229,6 @@
     return { errors, warns, row };
   }
 
-  const api = { sheetSize, readSize, showSize, inSut, SUT, JOINT, PLY, WAVE, layers, paperArea, sheetWeight, mins, book, problem, oldStock, convert, taken, total, pct, byGsm, gsmName, wastage, WASTE_G, finished, runningOn, needs, check, LIMITS, FIELDS, PARTS };
+  const api = { sheetSize, readSize, showSize, inSut, SUT, JOINT, PLY, WAVE, layers, paperArea, sheetWeight, mins, book, problem, oldStock, convert, taken, total, pct, byGsm, gsmName, wastage, WASTE_G, finished, runningOn, upcoming, toMakeOn, needs, check, LIMITS, FIELDS, PARTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Calc = api;
 })(typeof window !== 'undefined' ? window : globalThis);

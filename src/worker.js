@@ -3,8 +3,8 @@
 // and writes every change to a log. All the box calculations are in public/calc.js, not here.
 import Calc from '../public/calc.js'; // used once, to write old stock on the orders registered before 30 Dec 2026
 
-const COLLECTIONS = ['parties', 'items', 'orders', 'days', 'settings'];
-const ENTRY_MAY_WRITE = ['days']; // the factory person enters today's numbers and nothing else; the rest goes to the owner for approval
+const COLLECTIONS = ['parties', 'items', 'orders', 'days', 'settings', 'plans'];
+const ENTRY_MAY_WRITE = ['days', 'plans']; // the factory person enters today's numbers and picks the orders of the production sheet, nothing else; the rest goes to the owner for approval
 const PAGE = '2'; // a page opened before the last big change sends another number, and cannot save until it is loaded again
 const SESSION_DAYS = 60, TRIES = 5, NAME_TRIES = 30, WAIT = 15 * 60 * 1000, MAX_DOC = 200_000;
 
@@ -69,6 +69,9 @@ function checkDay(d) { // numbers must be numbers, whoever sends them
     && Object.values(d.x || {}).every(v => v === null || (isObj(v) && amount(v.amt)));
   if (!ok) throw new Refuse(400, 'bad_day');
 }
+function checkPlan(d) { // the production sheet of a day: {o: {orderId: true}}. A removed order is null
+  if (!Object.keys(d).every(k => k === 'o') || !isObj(d.o) || !Object.entries(d.o).every(([id, v]) => /^[\w-]{1,64}$/.test(id) && (v === true || v === null))) throw new Refuse(400, 'bad_request');
+}
 // The factory day in India. Before 6 am the night shift still belongs to the day before.
 const today = () => { const t = new Date(Date.now() + 19800e3), day = k => new Date(t - k * 86400e3).toISOString().slice(0, 10); return t.getUTCHours() < 6 ? [day(0), day(1)] : [day(0)]; };
 // A factory person may add and change today's numbers until the day is closed. Deleting, older days and saved stock counts are for the owner.
@@ -81,14 +84,14 @@ function mayEnter(id, old, d, op) {
 async function write(db, user, { op, col, id, data }) {
   if (!COLLECTIONS.includes(col) || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id) || !['set', 'update', 'delete'].includes(op) || (op !== 'delete' && !isObj(data))) throw new Refuse(400, 'bad_request');
   if (user.role !== 'owner' && (!ENTRY_MAY_WRITE.includes(col) || op === 'delete')) throw new Refuse(403, 'not_allowed');
-  if (col === 'days' && !/^\d{4}-\d\d-\d\d$/.test(id)) throw new Refuse(400, 'bad_request');
+  if (['days', 'plans'].includes(col) && !/^\d{4}-\d\d-\d\d$/.test(id)) throw new Refuse(400, 'bad_request');
   for (let tries = 0; tries < 6; tries++) { // two people saving the same day at once: read again and merge again
     const old = await db.prepare('SELECT data, rev, deleted FROM docs WHERE col = ? AND id = ?').bind(col, id).first(), rev = old?.rev ?? 0;
-    if (col === 'days' && op !== 'delete') checkDay(data);
+    if (col === 'days' && op !== 'delete') checkDay(data); if (col === 'plans' && op !== 'delete') checkPlan(data);
     if (col === 'days' && op !== 'set') { // 'set' is only for an owner who brings in a copy
       const was = old && !old.deleted ? JSON.parse(old.data) : {}; if (was.closed && !(user.role === 'owner' && data && 'closed' in data && !data.closed)) throw new Refuse(403, 'day_closed');
       if (user.role !== 'owner') mayEnter(id, was, data, op);
-    } else if (user.role !== 'owner') throw new Refuse(403, 'not_allowed');
+    } else if (user.role !== 'owner' && !(col === 'plans' && op === 'update' && id >= today().at(-1))) throw new Refuse(403, 'not_allowed'); // the sheet of a past day stays as it was
     const next = op === 'delete' ? '{}' : JSON.stringify(op === 'update' && old && !old.deleted ? merge(JSON.parse(old.data), data) : data);
     if (next.length > MAX_DOC) throw new Refuse(413, 'too_big');
     if (col === 'days' && op !== 'delete') checkDay(JSON.parse(next));

@@ -9,6 +9,7 @@ The items under Done were asked for by the owner. The rest is a suggested order.
 - **Three small forms** for each order, a short daily list, and typed numbers kept if the page closes.
 - **Spoiled sheets** in place of sheets used and still in process. **Old stock** added by hand. **Expected wastage** of 12 g a box, compared with raddi.
 - **Summary page** with statuses, delivery dates and late orders, for printing on one page.
+- **Upcoming orders** and the printed **production sheet** for the line.
 - **Approval** of changes to older days and of every Delete. Closed days are locked.
 
 ## To discuss with the owner

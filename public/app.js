@@ -19,12 +19,12 @@ const plural = (v, w) => `${nf(v)} ${w}${Math.round(v) === 1 ? '' : w === 'box' 
 const GSMS = [85, 100, 105, 120, 140];
 const bi = (en, hi) => `${en} / <span lang="hi">${hi}</span>`;
 const CATS = ['Paper', 'Gum and starch', 'Electricity', 'Labour', 'Transport', 'Repair', 'Other'];
-const DATA = ['parties', 'items', 'orders', 'days', 'settings'], COLS = [...DATA, 'asks'];
+const DATA = ['parties', 'items', 'orders', 'days', 'settings', 'plans'], COLS = [...DATA, 'asks'];
 
 /* ---------- state ---------- */
 const empty = () => Object.fromEntries(COLS.map(c => [c, new Map()]));
 let S = empty(), saved = S, sample = false, mode = 'connecting', db = null, note = '';
-const ui = { day: workday(), party: '', order: '', olist: 'open', show: '', open: new Set(), range: '7', from: shift(today(), -6), to: today() };
+const ui = { day: workday(), party: '', order: '', olist: 'open', show: '', open: new Set(), range: '7', plan: workday(), ticks: null, from: shift(today(), -6), to: today() };
 let dlg = null, pending = false, seen = 0; /* seen: how far the page on the screen had read, sent with an approval */
 
 const sorted = (m, k) => [...m.values()].sort((a, b) => String(a[k]).localeCompare(String(b[k]), 'en', { numeric: true }));
@@ -42,15 +42,16 @@ const hm = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : 
 const clock = t => { const m = /^(\d\d):(\d\d)/.exec(t || ''); return m ? `${+m[1] % 12 || 12}:${m[2]} ${+m[1] < 12 ? 'am' : 'pm'}` : ''; };
 const allOrders = (list = items('', true)) => list.flatMap(it => { const bk = bookOf(it), need = Calc.needs(bk); return [...bk.orders.values()].map(t => ({ it, bk, t, o: t.o, need: need.get(t.o.id), done: Calc.finished(t) })); });
 const findOrder = id => { const o = S.orders.get(id), it = o && S.items.get(o.item); return it ? allOrders([it]).find(x => x.o.id === id) : null; };
-/* Pending: nothing made yet. In progress: work has started. Yet to be dispatched: nothing left to make. */
-const PENDING = 'Pending', PROGRESS = 'In progress', READY = 'Yet to be dispatched', DONE = 'Complete', HINDI = { [PENDING]: 'बाकी', [PROGRESS]: 'चालू', [READY]: 'भेजना बाकी', [DONE]: 'पूरा' };
+/* Upcoming: its date is still to come, so it is not counted yet. Pending: nothing made yet. In progress: work has started. Yet to be dispatched: nothing left to make. */
+const PENDING = 'Pending', PROGRESS = 'In progress', READY = 'Yet to be dispatched', DONE = 'Complete', UPCOMING = 'Upcoming', HINDI = { [UPCOMING]: 'आगे का', [PENDING]: 'बाकी', [PROGRESS]: 'चालू', [READY]: 'भेजना बाकी', [DONE]: 'पूरा' };
 const begun = t => t.boxes > 0 || t.fs > 0 || t.fb > 0 || t.out > 0 || t.rows.some(r => r.made > 0);
-const status = x => x.done ? DONE : !begun(x.t) ? PENDING : x.need.toMake === 0 ? READY : PROGRESS;
+const soon = x => Calc.upcoming(x.t, today()), isOpen = x => !x.done && !soon(x);
+const status = x => x.done ? DONE : soon(x) ? UPCOMING : !begun(x.t) ? PENDING : x.need.toMake === 0 ? READY : PROGRESS;
 const pill = x => `<span class="pill ${x.done ? 'done' : ''}">${status(x)} <span lang="hi">${HINDI[status(x)]}</span></span>`;
 const lateBy = x => x.o.due && !x.done && x.o.due < today() ? Math.round((new Date(today()) - new Date(x.o.due)) / 86400e3) : 0;
 const dueText = x => !x.o.due ? (x.done ? '' : 'No delivery date') : `Delivery ${nice(x.o.due)}${lateBy(x) ? ` <span class="warnline">Late by ${plural(lateBy(x), 'day')}</span>` : ''}`;
 /* Late orders come first, then work that has started, then the earliest delivery */
-const inOrder = L => { const k = x => [lateBy(x) ? 0 : 1, [PROGRESS, READY, PENDING, DONE].indexOf(status(x)), x.o.due || '9999', x.o.date, x.it.name]; return L.map(x => [k(x), x]).sort(([a], [b]) => { for (let i = 0; i < 5; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; return 0; }).map(([, x]) => x); };
+const inOrder = L => { const k = x => [lateBy(x) ? 0 : 1, [PROGRESS, READY, PENDING, UPCOMING, DONE].indexOf(status(x)), x.o.due || '9999', x.o.date, x.it.name]; return L.map(x => [k(x), x]).sort(([a], [b]) => { for (let i = 0; i < 5; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; return 0; }).map(([, x]) => x); };
 
 /* ---------- saving ---------- */
 const merge = (a, b) => { const o = { ...a }; for (const k in b) o[k] = b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && o[k] && typeof o[k] === 'object' ? merge(o[k], b[k]) : b[k]; return o; };
@@ -60,7 +61,7 @@ function put(col, id, patch) {
   if (!db || mode !== 'ready') return Promise.reject({ code: 'offline' });
   const key = col + '/' + id;
   const job = (queue.get(key) || Promise.resolve()).catch(() => {}).then(() => {
-    const ref = db.doc(key); return col === 'days' || saved[col].has(id) ? ref.update(patch) /* a day may already be started on another phone: always add to it */ : ref.set(patch);
+    const ref = db.doc(key); return col === 'days' || col === 'plans' || saved[col].has(id) ? ref.update(patch) /* a day may already be started on another phone: always add to it */ : ref.set(patch);
   });
   queue.set(key, job); return job;
 }
@@ -112,7 +113,7 @@ function startSample() {
     ['i3', 'b', '180 ml, 48 bottles', 17.5, 13, 6.75, 120, 85, 100, 120, 60], ['i4', 'c', '1 litre, 12 bottles', 14.5, 11, 13, 140, 120, 120, 0, 0]];
   P.forEach(([id, name]) => S.parties.set(id, { id, name }));
   I.forEach(([id, party, name, bl, bw, bh, g1, g2, g3, s0, b0]) => S.items.set(id, { id, party, name, bl, bw, bh, ...Calc.sheetSize(bl, bw, bh), g1, g2, g3, s0, b0 }));
-  [['o1', 'i1', 16000, 9, 2], ['o2', 'i2', 6000, 11, -3], ['o3', 'i2', 8000, 4, 5], ['o4', 'i3', 26000, 10, -1], ['o5', 'i4', 5000, 6, 1], ['o6', 'i4', 3000, 1, 9]].forEach(([id, item, qty, k, due]) => S.orders.set(id, { id, item, qty, date: shift(today(), -k), due: shift(today(), due) }));
+  [['o1', 'i1', 16000, 9, 2], ['o2', 'i2', 6000, 11, -3], ['o3', 'i2', 8000, 4, 5], ['o4', 'i3', 26000, 10, -1], ['o5', 'i4', 5000, 6, 1], ['o6', 'i4', 3000, 1, 9], ['o7', 'i1', 4000, -6, 15]].forEach(([id, item, qty, k, due]) => S.orders.set(id, { id, item, qty, date: shift(today(), -k), due: shift(today(), due) }));
   const base = { i1: 2100, i2: 1500, i3: 3000, i4: 1100 }, heavy = { i1: 1.012, i2: 1.004, i3: 1.031, i4: 0.992 }, rate = { i1: 0.08, i2: 0.07, i3: 0.13, i4: 0.09 };
   for (let k = 11; k >= 0; k--) {
     const d = shift(today(), -k), e = {}; let scrap = 0;
@@ -209,22 +210,44 @@ function closeWarnings() {
 const hiDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('hi-IN', { day: 'numeric', month: 'long' }); };
 const both = ({ m, hi }) => `<p>${esc(m)}${hi ? `<br><span lang="hi">${esc(hi)}</span>` : ''}</p>`;
 
+/* ---------- production sheet: the orders to run on one day, printed for the production line ---------- */
+/* Saved in plans/YYYY-MM-DD as {o: {orderId: true}}. The numbers are never saved: they come from the ledger, so they are right on any day.
+   ui.ticks holds ticks that are not saved yet: {date, on: Map(orderId, true or false)}. */
+const planned = (d, id) => !!S.plans.get(d)?.o?.[id];
+const ticked = (d, id) => (ui.ticks?.date === d && ui.ticks.on.has(id) ? ui.ticks.on.get(id) : planned(d, id));
+const unsaved = d => (ui.ticks?.date === d ? [...ui.ticks.on].filter(([id, v]) => v !== planned(d, id)) : []);
+const mayPlan = d => owner() || d >= workday();
+const sheetList = d => allOrders().map(x => ({ ...x, q: Calc.toMakeOn(x.t, d) })).filter(x => ticked(d, x.o.id) || (Calc.runningOn(x.t, d) && x.q > 0)).sort((a, b) => pname(a.it.party).localeCompare(pname(b.it.party)) || a.it.name.localeCompare(b.it.name, 'en', { numeric: true }) || byStart(a, b));
+function viewSheet() {
+  if (!S.orders.size) return owner() ? viewEntry() : waitCard();
+  const d = ui.plan, L = sheetList(d), on = L.filter(x => ticked(d, x.o.id)), may = mayPlan(d), dirty = unsaved(d).length, size = (...v) => v.every(Boolean) ? v.map(dim).join(' × ') : '–', full = new Date(d + 'T12:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const did = x => { const r = x.t.rows.find(y => y.date === d); return r && (r.made || r.boxes) ? `<span class="small">Made this day: ${plural(r.made, 'sheet')}, ${plural(r.boxes, 'box')}</span>` : ''; };
+  const H = ['Party', 'Item', 'Box Dimension<br>L × W × H', 'Sheet Dimension<br>W × L', 'Paper GSM<br>top / middle / bottom', 'Total Order<br>(boxes)', 'Required Quantity<br>(boxes left)', 'Production<br>(boxes)', 'Start Time', 'End Time', 'Actual Weight<br>(1 sheet, g)'];
+  return `<div class="noprint"><div class="row between daybar"><div class="row"><button data-do="planprev" aria-label="Day before">‹</button><label class="small">Date / तारीख<input type="date" id="plan" value="${d}"></label><button data-do="plannext" aria-label="Day after">›</button></div></div>
+      <section style="margin-top:16px"><h2>Orders to run, ${nice(d)}</h2><p class="sub">${may ? bi('Tick the orders for this day, then print.', 'इस दिन के ऑर्डर चुनें, फिर प्रिंट करें।') : bi('This day is over. The list cannot be changed.', 'यह दिन बीत गया। सूची नहीं बदल सकते।')}</p>
+      <div class="list wide">${(may ? L : on).map(x => `<label class="pick"><input type="checkbox" data-tick="${esc(x.o.id)}" ${ticked(d, x.o.id) ? 'checked' : ''} ${may ? '' : 'disabled'}><span><b>${esc(x.it.name)}</b><span class="small">${esc(pname(x.it.party))}. ${dueText(x)}</span>${did(x)}</span><b>${nf(x.q)}<span>boxes to make</span></b></label>`).join('') || `<p class="sub">${may ? 'No orders to make on this day.' : 'No list was saved for this day.'}</p>`}</div>
+      <div class="row" style="margin-top:16px"><button class="main" data-do="printsheet" ${on.length ? '' : 'disabled'}>${dirty ? bi('Save and print', 'सेव और प्रिंट') : bi('Print', 'प्रिंट')}</button>${may ? `<button data-do="saveplan" ${dirty ? '' : 'disabled'}>${dirty ? bi('Save list', 'सूची सेव करें') : on.length ? 'List saved' : 'Save list'}</button>` : ''}</div></section></div>
+    ${on.length ? `<section id="paper"><h2>${bi('Production sheet', 'उत्पादन शीट')}</h2><p>${full}. Sizes are inch.sut.</p><div class="scroll"><table><thead><tr>${H.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${on.map(x => `<tr><td>${esc(pname(x.it.party))}</td><td>${esc(x.it.name)}</td><td>${size(x.it.bl, x.it.bw, x.it.bh)}</td><td>${size(x.it.w, x.it.l)}</td><td>${esc(Calc.layers(x.it).map(g => g ?? '–').join(' / '))}</td><td class="q2">${nf(x.o.qty)}</td><td class="q">${nf(x.q)}</td>${'<td class="blank"></td>'.repeat(4)}</tr>`).join('')}<tr class="sum"><td colspan="6">${bi('Total required', 'कुल ज़रूरी')}</td><td class="q">${nf(on.reduce((a, x) => a + x.q, 0))}</td><td colspan="4"></td></tr></tbody></table></div></section>` : ''}`;
+}
+async function savePlan() { const d = ui.plan, U = unsaved(d); if (U.length) { await put('plans', d, { o: Object.fromEntries(U.map(([id, v]) => [id, v || null])) }); if (ui.ticks?.date === d) for (const [id, v] of U) if (ui.ticks.on.get(id) === v) ui.ticks.on.delete(id); } draw(true); return U.length; }
+
 /* ---------- orders ---------- */
 function orderCard(x) {
   const p = Math.min(100, 100 * x.t.out / x.o.qty), made = x.t.boxes + x.t.fb;
   return `<div class="item"><div class="row between"><h3>${esc(x.it.name)} <span class="small">${esc(pname(x.it.party))}</span></h3>${pill(x)}</div>
-    <p class="small">Order of ${nf(x.o.qty)} boxes. ${dueText(x)}</p><div class="prog" role="img" aria-label="${p.toFixed(0)}% sent"><i style="width:${p}%"></i></div>
-    <p class="small" style="margin-top:6px"><b>${nf(made)}</b> made · <b>${nf(x.t.out)}</b> sent${x.done ? '' : ` · <b>${nf(x.need.toMake)}</b> to make · <b>${nf(x.need.ready)}</b> ready to send`}${x.done ? '' : `<br><b>${nf(x.t.s)}</b> sheets ready · <b>${nf(x.need.short)}</b> sheets to make`}</p>
-    <div class="row" style="margin-top:8px"><button data-do="open" data-id="${esc(x.o.id)}">Open ledger</button>${owner() && !x.done && !x.o.due ? `<button data-do="due" data-id="${esc(x.o.id)}">Add delivery date</button>` : ''}</div></div>`;
+    <p class="small">Order of ${nf(x.o.qty)} boxes. ${soon(x) ? `<b>Starts ${nice(x.o.date)}.</b> ` : ''}${dueText(x)}</p>${soon(x) ? '' : `<div class="prog" role="img" aria-label="${p.toFixed(0)}% sent"><i style="width:${p}%"></i></div>
+    <p class="small" style="margin-top:6px"><b>${nf(made)}</b> made · <b>${nf(x.t.out)}</b> sent${x.done ? '' : ` · <b>${nf(x.need.toMake)}</b> to make · <b>${nf(x.need.ready)}</b> ready to send`}${x.done ? '' : `<br><b>${nf(x.t.s)}</b> sheets ready · <b>${nf(x.need.short)}</b> sheets to make`}</p>`}
+    <div class="row" style="margin-top:8px"><button data-do="open" data-id="${esc(x.o.id)}">Open ledger</button>${soon(x) ? `<button data-do="order" data-id="${esc(x.o.id)}">Change date</button>` : ''}${owner() && !x.done && !x.o.due ? `<button data-do="due" data-id="${esc(x.o.id)}">Add delivery date</button>` : ''}</div></div>`;
 }
 function viewOrders() {
   if (!owner() && !S.orders.size) return waitCard();
   if (!S.items.size) return S.parties.size ? viewSetup() : startCard();
   const one = ui.order && findOrder(ui.order); if (one) return orderPage(one);
-  const all = inOrder(allOrders()), open = all.filter(x => !x.done), list = shown(all);
+  const all = inOrder(allOrders()), open = all.filter(isOpen), list = shown(all), next = ui.olist === 'open' ? all.filter(soon).sort(byStart) : [];
   return `<div class="row between"><h2>${open.length ? `${plural(open.length, 'order')} running` : 'No running orders'}</h2><button class="main" data-do="order">Register an order</button></div>
     <div style="margin-top:12px">${showChips(all)}</div>
-    <div class="list wide">${list.map(orderCard).join('') || '<p class="sub">No orders here.</p>'}</div>`;
+    <div class="list wide">${list.map(orderCard).join('') || '<p class="sub">No orders here.</p>'}</div>
+    ${next.length ? `<section><h2>Upcoming orders</h2><p class="sub">Not counted in boxes to make until their date.</p><div class="list wide">${next.map(orderCard).join('')}</div></section>` : ''}`;
 }
 const dayLink = d => `<button class="text" style="padding-left:0" data-do="goday" data-day="${d}">Open this day</button>`;
 function orderPage(x) {
@@ -236,10 +259,10 @@ function orderPage(x) {
   const tally = [`<b>Sheets:</b> ${sum([[T.made, 'made'], [t.fs, 'from old stock']])} = ${nf(T.boxes)} became boxes + ${sum([[T.waste, 'spoiled'], [cntS, 'missing in count'], [endS, 'left']])}`,
     `<b>Boxes:</b> ${sum([[T.boxes, 'made'], [t.fb, 'from old stock']])} = ${sum([[T.out, 'sent'], [cntB, 'missing in count'], [endB, 'left']])}`, `<b>Order:</b> ${nf(o.qty)} ordered = ${nf(T.out)} sent ${T.out > o.qty ? `− ${nf(T.out - o.qty)} extra` : `+ ${nf(o.qty - T.out)} to send`}`];
   return `<button class="text" data-do="back" style="padding-left:0">‹ All orders</button>
-    <div class="row between"><div><h2>${esc(it.name)}: order of ${nf(o.qty)} boxes</h2><p class="sub">${esc(pname(it.party))}. Registered ${nice(o.date)}. ${dueText(x)}</p></div>${pill(x)}</div>
+    <div class="row between"><div><h2>${esc(it.name)}: order of ${nf(o.qty)} boxes</h2><p class="sub">${esc(pname(it.party))}. ${soon(x) ? 'Starts' : 'Registered'} ${nice(o.date)}. ${dueText(x)}</p></div>${pill(x)}</div>
     <div class="zone" style="margin-top:14px">${nums([['Boxes made', nf(t.boxes)], ...(t.fb ? [['Boxes from old stock', nf(t.fb)]] : []), ['Boxes sent', nf(t.out)], ...(x.done ? [] : [['Boxes to make', nf(x.need.toMake)], ['Boxes ready to send', nf(x.need.ready)], ['Sheets ready', nf(t.s)], ['Sheets to make', nf(x.need.short)]]), ['Time worked', time.length ? hm(T.mins) : '–']])}
       <p style="margin-top:10px">${first ? `Started ${nice(first.date)}${first.t1 ? ', ' + clock(first.t1) : ''}. ${x.done ? `Finished ${nice(x.done)}${lastR.t2 && lastR.date === x.done ? ', ' + clock(lastR.t2) : ''}.` : `Last entry ${nice(lastR.date)}.`} Worked on ${plural(W.length, 'day')}.` : 'Not started yet.'}</p></div>
-    ${takes.length || (owner() && !x.done && (old.s || old.b)) ? `<section class="zone" id="old-stock"><div class="row between"><div><h2>Old stock / पुराना स्टॉक</h2><p class="small">${old.s || old.b ? `${stockWords(old.s, old.b)} of this item can be added.` : 'Nothing more is left to add.'}</p></div>${owner() && !x.done && (old.s || old.b) ? `<button class="main" data-do="oldstock" data-id="${esc(o.id)}">Add old stock</button>` : ''}</div>
+    ${takes.length || (owner() && isOpen(x) && (old.s || old.b)) ? `<section class="zone" id="old-stock"><div class="row between"><div><h2>Old stock / पुराना स्टॉक</h2><p class="small">${old.s || old.b ? `${stockWords(old.s, old.b)} of this item can be added.` : 'Nothing more is left to add.'}</p></div>${owner() && !x.done && (old.s || old.b) ? `<button class="main" data-do="oldstock" data-id="${esc(o.id)}">Add old stock</button>` : ''}</div>
       ${takes.map(k => `<div class="row between"><span>${nice(k.date)}: ${stockWords(k.s, k.b)} added</span>${owner() && !x.done ? `<button class="bad" data-do="erase" data-kind="oldstock" data-id="${esc(o.id)}|${esc(k.id)}">Remove</button>` : ''}</div>`).join('')}</section>` : ''}
     <section><h2>Ledger</h2>${R.length ? `<div class="list wide days-small"><div class="item"><h3>${nice(o.date)}: order registered</h3><p>${nf(o.qty)} boxes to make and send. Sheets and boxes open at 0.</p></div>${R.map(r => `<div class="item"><h3>${nice(r.date)}</h3>${flow(at(x, r.date))}${facts(r)}${dayLink(r.date)}</div>`).join('')}</div>
       <div class="scroll days-big"><table class="book"><thead><tr><th></th><th colspan="4">Sheets</th><th colspan="4">Boxes</th><th colspan="2">Order balance</th><th></th></tr><tr>${['Date', 'Opening', 'Made', 'Spoiled', 'Closing', 'Opening', 'Made', 'Sent', 'Closing', 'To make', 'To send', 'Spoiled (g)'].map(y => `<th scope="col">${y}</th>`).join('')}</tr></thead>
@@ -287,16 +310,17 @@ const tools = () => `<div class="tools"><label>Period<select id="range">${[['1',
   ${ui.range === 'custom' ? `<label>From<input type="date" id="from" value="${ui.from}"></label><label>To<input type="date" id="to" value="${ui.to}"></label>` : ''}<button data-do="csv">Download for Excel</button></div>`;
 
 /* ---------- production summary: the whole factory on one page, also for printing ---------- */
-const SHOW = { open: ['Running', x => !x.done], pending: ['Pending', x => status(x) === PENDING], progress: ['In progress', x => status(x) === PROGRESS], dispatch: ['To be dispatched', x => !x.done && x.need.ready > 0], done: ['Complete', x => !!x.done] };
+const byStart = (a, b) => (a.o.date < b.o.date ? -1 : a.o.date > b.o.date ? 1 : 0);
+const SHOW = { open: ['Running', isOpen], pending: ['Pending', x => status(x) === PENDING], progress: ['In progress', x => status(x) === PROGRESS], dispatch: ['To be dispatched', x => isOpen(x) && x.need.ready > 0], next: ['Upcoming', soon], done: ['Complete', x => !!x.done] };
 const byDue = (a, b) => (a.o.due || '9999') < (b.o.due || '9999') ? -1 : (a.o.due || '9999') > (b.o.due || '9999') ? 1 : 0;
-const shown = all => { const L = all.filter(SHOW[ui.olist][1]); return ui.olist === 'done' ? L.sort((a, b) => (a.done < b.done ? 1 : -1)) : ui.olist === 'open' ? L : L.sort(byDue); };
+const shown = all => { const L = all.filter(SHOW[ui.olist][1]); return ui.olist === 'done' ? L.sort((a, b) => (a.done < b.done ? 1 : -1)) : ui.olist === 'open' ? L : L.sort(ui.olist === 'next' ? byStart : byDue); };
 const showChips = all => `<div class="chips noprint" role="group" aria-label="Which orders">${Object.entries(SHOW).map(([k, [t, f]]) => `<button data-do="olist" data-id="${k}" aria-pressed="${ui.olist === k}">${t} (${all.filter(f).length})</button>`).join('')}</div>`;
 const gsmTable = L => { const t = L.reduce((a, x) => ({ sheets: a.sheets + x.sheets, g: a.g + x.g, boxes: a.boxes + x.boxes }), { sheets: 0, g: 0, boxes: 0 }), row = (n, x, k) => [[n, k], [nf(x.sheets), k], [grams(x.g), k], [x.boxes ? nf(x.g / x.boxes, 1) + ' g' : '–', k]];
   return L.length ? table(['GSM', 'Spoiled sheets', 'Weight', 'Per box made'], [...L.map(x => row(esc(x.gsm) + ' GSM', x)), ...(L.length > 1 ? [row('Total', t, 'need')] : [])], 'flow') : '<p class="sub">No boxes made yet.</p>'; };
 const rowsIn = (a, z) => items('', true).map(it => ({ it, rows: bookOf(it).rows.filter(r => r.date >= a && r.date <= z) }));
 const orderRowsIn = (a, z, list = items('', true)) => list.map(it => ({ it, rows: [...bookOf(it).orders.values()].flatMap(t => t.rows).filter(r => r.date >= a && r.date <= z) }));
 function attention(all) {
-  const A = [], L = limits(), D = days().filter(d => d.date < workday() && (live(d.e).length || live(d.x).length)).sort((x, y) => (x.date < y.date ? 1 : -1)), list = (X, w) => X.length ? A.push(`${w}: ${X.slice(0, 5).map(d => nice(d.date)).join(', ')}${X.length > 5 ? ` and ${X.length - 5} more` : ''}.`) : 0, open = all.filter(x => !x.done), nm = x => `${esc(x.it.name)} (${esc(pname(x.it.party))})`;
+  const A = [], L = limits(), D = days().filter(d => d.date < workday() && (live(d.e).length || live(d.x).length)).sort((x, y) => (x.date < y.date ? 1 : -1)), list = (X, w) => X.length ? A.push(`${w}: ${X.slice(0, 5).map(d => nice(d.date)).join(', ')}${X.length > 5 ? ` and ${X.length - 5} more` : ''}.`) : 0, open = all.filter(isOpen), nm = x => `${esc(x.it.name)} (${esc(pname(x.it.party))})`;
   for (const x of open.filter(lateBy).sort(byDue)) A.push(`<b>Late:</b> ${nm(x)}, by ${plural(lateBy(x), 'day')}. ${nf(x.need.pending)} boxes still to send.`);
   list(D.filter(d => !d.closed), 'Not closed'); list(D.filter(d => typeof d.raddi !== 'number' && live(d.e).length), 'Raddi not entered');
   for (const it of new Set(open.map(x => x.it))) { const bk = bookOf(it), off = bk.wt && bk.calc ? (bk.wt / bk.calc - 1) * 100 : 0; if (Math.abs(off) > L.wt) A.push(`<b>${off > 0 ? 'Heavy' : 'Light'} sheet:</b> ${nm({ it })} weighs ${nf(bk.wt)} g. It should be about ${nf(bk.calc)} g (${Math.abs(off).toFixed(1)}% ${off > 0 ? 'more' : 'less'}).`); }
@@ -305,14 +329,14 @@ function attention(all) {
 }
 function viewSummary() {
   if (!S.orders.size) return S.items.size ? viewEntry() : startCard();
-  const all = inOrder(allOrders()), add = (L, k) => L.reduce((a, x) => a + x.need[k], 0), pick1 = k => all.filter(SHOW[k][1]), P = pick1('pending'), G = pick1('progress'), open = pick1('open'), ready = pick1('dispatch').sort(byDue), W = attention(all);
+  const all = inOrder(allOrders()), add = (L, k) => L.reduce((a, x) => a + x.need[k], 0), pick1 = k => all.filter(SHOW[k][1]), P = pick1('pending'), G = pick1('progress'), open = pick1('open'), next = pick1('next'), ready = pick1('dispatch').sort(byDue), W = attention(all);
   const F = items('', true).map(it => bookOf(it).free), oldS = F.reduce((a, f) => a + f.s, 0), oldB = F.reduce((a, f) => a + f.b, 0), wd = workday(), last = days().filter(d => d.date < wd && live(d.e).length).map(d => d.date).sort().at(-1);
   const cols = [['Today', wd, wd], ...(last ? [[nice(last), last, last]] : []), ['This month', wd.slice(0, 8) + '01', wd]], T = cols.map(([, a, z]) => Calc.total(orderRowsIn(a, z).flatMap(x => x.rows)));
   const big = (k, title, n, text) => `<button class="sumcard" data-do="olist" data-id="${k}" data-jump="1" aria-pressed="${ui.olist === k}"><b>${nf(n)}</b><span>${title}</span><i>${text}</i></button>`;
   const L = shown(all), late = x => lateBy(x) ? 'loss' : '', sum = k => L.reduce((a, x) => a + (x.done ? 0 : x.need[k]), 0);
   return `<div class="row between"><div><h2>Production summary</h2><p class="sub">All parties, ${new Date().toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}.</p></div><div class="row noprint"><button data-do="print">Print</button><button data-do="csv">Download for Excel</button></div></div>
     <div class="sumcards">${big('pending', 'Pending orders', P.length, `${nf(add(P, 'toMake'))} boxes to make`)}${big('progress', 'Orders in progress', G.length, `${nf(add(G, 'toMake'))} boxes to make`)}${big('open', 'Boxes to make', add(open, 'toMake'), `${nf(add(open, 'short'))} sheets to make`)}${big('dispatch', 'Boxes ready to send', add(open, 'ready'), `${nf(add(open, 'pending'))} boxes to send in all`)}</div>
-    <p class="small" style="margin-top:8px">Old stock, not in any order: <b>${nf(oldB)} boxes</b> and <b>${nf(oldS)} sheets</b>.</p>
+    <p class="small" style="margin-top:8px">Old stock, not in any order: <b>${nf(oldB)} boxes</b> and <b>${nf(oldS)} sheets</b>.${next.length ? ` Upcoming, not counted yet: <b>${plural(next.length, 'order')}, ${nf(add(next, 'toMake'))} boxes</b>.` : ''}</p>
     ${W.length ? `<section><h2>Needs attention</h2><ul class="alerts" style="margin:12px 0 0">${W.map(x => `<li>${x}</li>`).join('')}</ul></section>` : ''}
     <div class="two" style="margin-top:32px"><section style="margin:0"><h2>Work done</h2>${table(['', ...cols.map(c => c[0])], [['Sheets made', 'made'], ['Boxes made', 'boxes'], ['Boxes sent', 'out'], ['Spoiled sheets', 'waste']].map(([n, k]) => [n, ...T.map(t => nf(t[k]))]), 'flow')}</section>
       <section style="margin:0"><h2>To be dispatched</h2>${ready.length ? table(['Order', 'Boxes ready', 'Delivery'], ready.map(x => [nameCell(x.it), [nf(x.need.ready), 'need'], [x.o.due ? nice(x.o.due) : 'No date', late(x)]]), 'flow') : '<p class="sub">No boxes are waiting to be sent.</p>'}</section>
@@ -325,7 +349,7 @@ function viewSummary() {
 
 function figures(list) {
   const [a, z] = span();
-  return list.map(it => { const led = bookOf(it), rows = led.rows.filter(r => r.date >= a && r.date <= z), N = [...Calc.needs(led).values()].filter(x => x.open), add = k => N.reduce((p, x) => p + x[k], 0); return { it, led, rows, t: Calc.total(rows), need: { n: N.length, pending: add('pending'), toMake: add('toMake'), short: add('short') } }; });
+  return list.map(it => { const led = bookOf(it), rows = led.rows.filter(r => r.date >= a && r.date <= z), N = [...Calc.needs(led)].filter(([id, x]) => x.open && !Calc.upcoming(led.orders.get(id), today())).map(([, x]) => x), add = k => N.reduce((p, x) => p + x[k], 0); return { it, led, rows, t: Calc.total(rows), need: { n: N.length, pending: add('pending'), toMake: add('toMake'), short: add('short') } }; });
 }
 const freeNote = v => v > 0 ? `<span class="small">${nf(v)} old stock</span>` : '';
 /* ---------- stock now: not affected by the chosen period ---------- */
@@ -392,7 +416,7 @@ function spending(a, z) {
   return `<section style="margin:0"><h2>Expenses: ₹${nf(sum)}</h2><div style="margin-top:12px">${R.map(([c, v]) => `<div class="hbar"><span>${esc(c)}</span><span><i style="width:${100 * v / R[0][1]}%"></i></span><span>₹${nf(v)}</span></div>`).join('')}</div></section>`;
 }
 const viewFactory = () => S.items.size ? stockNow(items('', true), true) + tools() + dash(items('', true), true) : startCard();
-function partyOrders(list) { const X = allOrders(list).filter(x => !x.done); return `<section><div class="row between"><h2>Running orders</h2><button data-do="order">Register an order</button></div><div class="list wide">${X.map(orderCard).join('') || '<p class="sub">No running orders.</p>'}</div></section>`; }
+function partyOrders(list) { const X = inOrder(allOrders(list).filter(x => !x.done)); return `<section><div class="row between"><h2>Running and upcoming orders</h2><button data-do="order">Register an order</button></div><div class="list wide">${X.map(orderCard).join('') || '<p class="sub">No running or upcoming orders.</p>'}</div></section>`; }
 function viewParties() {
   const P = parties(); if (!P.length) return startCard(); if (!S.parties.has(ui.party)) ui.party = P[0].id;
   const list = items(ui.party, true);
@@ -413,7 +437,7 @@ function viewSetup() {
 let people = [];
 const loadPeople = () => Store.people.list().then(p => { people = p; draw(); }, () => {});
 const peopleBox = () => `<section><div class="row between"><h2>People who can sign in</h2><button data-do="person">Add a person</button></div>
-  <div class="list">${people.map(p => `<div class="item"><h3>${esc(p.label)}${p.name === Store.user.name ? ' <span class="pill">You</span>' : ''}</h3><p class="sub">${p.role === 'owner' ? 'Owner: sees and changes everything.' : 'Factory person: daily entry and orders only. Older days and Delete need your approval.'}</p><div class="row"><button data-do="password" data-id="${esc(p.name)}">New password</button>${p.name === Store.user.name ? '' : `<button class="bad" data-do="unperson" data-id="${esc(p.name)}">Remove</button>`}</div></div>`).join('')}</div></section>`;
+  <div class="list">${people.map(p => `<div class="item"><h3>${esc(p.label)}${p.name === Store.user.name ? ' <span class="pill">You</span>' : ''}</h3><p class="sub">${p.role === 'owner' ? 'Owner: sees and changes everything.' : 'Factory person: daily entry, production sheet and orders only. Older days and Delete need your approval.'}</p><div class="row"><button data-do="password" data-id="${esc(p.name)}">New password</button>${p.name === Store.user.name ? '' : `<button class="bad" data-do="unperson" data-id="${esc(p.name)}">Remove</button>`}</div></div>`).join('')}</div></section>`;
 const changesBox = () => `<section class="zone"><div class="row between"><div><h2>Changes</h2><p>Who changed what, and when.</p></div><button data-do="changes">See changes</button></div></section>`;
 /* One saved change as short lines: what it was and what it is now. */
 function changeLines({ op, col, id, data, was, name, item }) {
@@ -430,6 +454,7 @@ function changeLines({ op, col, id, data, was, name, item }) {
   if (col === 'asks') { const k = Object.keys(data.patch || {})[0], id = k === 'raddi' ? '' : Object.keys(data.patch?.[k] || {})[0], w = changeLines({ op: 'update', col: 'days', id: data.date, data: data.patch, was: data.was }), p = data.state === 'wait' ? 'Asked for approval' : data.state === 'yes' ? `Approved, asked by ${data.name}` : data.state === 'no' ? `Rejected, asked by ${data.name}` : 'Took the request back'; return [`${p}: ${w.join('; ') || `${nice(data.date)}, ${k === 'e' ? it(S.orders.get(id)?.item) : 'day'}`}`]; }
   if (col === 'orders') return Object.entries(now?.take || {}).filter(([i, x]) => (x || was?.take?.[i])).map(([i, x]) => `Order of ${it(item)}: old stock ${x ? 'added' : 'removed'}, ${stockWords((x || was.take[i]).s, (x || was.take[i]).b)}`).concat(one(`Order of ${it(item)}`, [['qty', 'boxes'], ['date', 'date', x => x ? nice(x) : 'blank'], ['due', 'delivery', x => x ? nice(x) : 'no date'], ...(was && now ? [['done', 'complete', x => x ? 'yes' : 'no']] : [])], was, now));
   if (col === 'settings') return one('Limits', [['waste', 'normal wastage %'], ['wt', 'weight %'], ['over', 'boxes over order %']], was || (now ? Calc.LIMITS : null), now);
+  if (col === 'plans') return Object.entries(now?.o || {}).filter(([i, x]) => !x !== !was?.o?.[i]).map(([i, x]) => `Production sheet of ${nice(id)}: ${it(S.orders.get(i)?.item)} ${x ? 'added' : 'removed'}`);
   if (col !== 'days') return [];
   const D = nice(id), each = (k, what, F) => Object.keys({ ...(gone ? was?.[k] : now[k]) }).flatMap(i => one(`${D}, ${what(i, was?.[k]?.[i] || now?.[k]?.[i])}`, F, was?.[k]?.[i] || null, now?.[k]?.[i] || null));
   return [...each('e', i => it(S.orders.get(i)?.item), [['made', 'sheets made'], ['wt', 'weight'], ['used', 'sheets used'], ['boxes', 'boxes made'], ['bad', 'spoiled sheets'], ['wip', 'in process'], ['out', 'boxes sent'], ['t1', 'start'], ['t2', 'finish']]),
@@ -445,9 +470,9 @@ function changeHtml() {
 const copyBox = () => `<section class="zone"><div class="row between"><div><h2>Copy of all data</h2><p>Download a copy every week and keep it safe. You can also bring a copy back in.</p></div><div class="row"><button data-do="keep">Download a copy</button><button data-do="bring">Bring in a copy</button></div></div></section>`;
 
 /* ---------- drawing the page ---------- */
-const VIEWS = { summary: viewSummary, asks: viewAsks, entry: viewEntry, orders: viewOrders, factory: viewFactory, parties: viewParties, setup: viewSetup };
+const VIEWS = { summary: viewSummary, asks: viewAsks, entry: viewEntry, sheet: viewSheet, orders: viewOrders, factory: viewFactory, parties: viewParties, setup: viewSetup };
 let home = ''; /* start page when the address names none: chosen once, so adding the first item does not move the person */
-const route = () => { const h = location.hash.slice(1); if (!owner()) return h === 'orders' || h === 'asks' ? h : 'entry'; if (h in VIEWS) return h; const v = home || (S.items.size ? 'entry' : 'setup'); if (mode === 'ready' && !sample) home = v; return v; };
+const route = () => { const h = location.hash.slice(1); if (!owner()) return ['orders', 'asks', 'sheet'].includes(h) ? h : 'entry'; if (h in VIEWS) return h; const v = home || (S.items.size ? 'entry' : 'setup'); if (mode === 'ready' && !sample) home = v; return v; };
 function draw(force) {
   const a = document.activeElement;
   if (!force && a && $('#view').contains(a) && /INPUT|SELECT/.test(a.tagName)) { pending = true; return; }
@@ -472,7 +497,7 @@ const raw = id => $('#f-' + id)?.value.trim() ?? '';
 const num = id => { const s = raw(id).replace(/[०-९]/g, c => c.charCodeAt(0) - 0x966).replace(/[,\s]/g, ''); return s === '' ? null : /^-?\d*\.?\d+$|^-?\d+\.$/.test(s) ? Number(s) : NaN; };
 const opt = (v, t, sel) => `<option value="${esc(v)}" ${String(v) === String(sel ?? '') ? 'selected' : ''}>${esc(t)}</option>`;
 const HI = { 'Enter the party name.': 'पार्टी का नाम भरें।', 'This party is already in the list.': 'यह पार्टी पहले से है।', 'Enter the item name.': 'आइटम का नाम भरें।', 'This party already has an item with this name.': 'इस पार्टी में यह आइटम पहले से है।', 'Enter the size.': 'साइज़ भरें।', 'Too big. Check the number.': 'संख्या बहुत बड़ी है। फिर से देखें।', 'Choose GSM.': 'GSM चुनें।', 'Enter a whole number.': 'पूरी संख्या भरें।',
-  'Choose an item.': 'आइटम चुनें।', 'Enter the number of boxes.': 'बॉक्स की संख्या भरें।', 'Choose a date up to today.': 'आज तक की तारीख चुनें।', 'Choose a date.': 'तारीख चुनें।', 'Delivery cannot be before the order date.': 'डिलीवरी ऑर्डर की तारीख से पहले नहीं हो सकती।', 'Enter boxes or sheets.': 'बॉक्स या शीट भरें।', 'Enter kg. Type 0 if there was none.': 'किलो भरें। नहीं थी तो 0 लिखें।', 'Enter the amount in rupees.': 'रकम रुपये में भरें।',
+  'Choose an item.': 'आइटम चुनें।', 'Enter the number of boxes.': 'बॉक्स की संख्या भरें।', 'Choose a date.': 'तारीख चुनें।', 'Delivery cannot be before the order date.': 'डिलीवरी ऑर्डर की तारीख से पहले नहीं हो सकती।', 'Enter boxes or sheets.': 'बॉक्स या शीट भरें।', 'Enter kg. Type 0 if there was none.': 'किलो भरें। नहीं थी तो 0 लिखें।', 'Enter the amount in rupees.': 'रकम रुपये में भरें।',
   'Enter the sheets counted.': 'गिनी हुई शीट भरें।', 'Enter the boxes counted.': 'गिने हुए बॉक्स भरें।', 'Enter a percentage.': 'प्रतिशत भरें।', 'Enter a name.': 'नाम भरें।', 'Enter your name.': 'अपना नाम भरें।', 'Enter the password.': 'पासवर्ड भरें।' };
 function fail(list) {
   document.querySelectorAll('#dlg .f,#gate .f').forEach(f => { f.classList.remove('bad'); f.querySelector('.e').textContent = ''; });
@@ -530,15 +555,15 @@ const FORMS = {
       if (odd.length && st.ok !== key) { $('#warn').innerHTML = odd.map(([f, l]) => `<p>${l} is ${words(v[f])}. Is this right?</p>`).join('') + '<p><b>If the numbers are right, press Save anyway.</b></p>'; $('#save').textContent = 'Save anyway'; st.ok = key; $('#warn').scrollIntoView({ block: 'nearest' }); return; }
       return put('items', a.id || uid(), v); } },
   order: { html: a => { const o = S.orders.get(a.id) || { item: a.item, date: route() === 'entry' ? ui.day : today() }, list = parties().map(p => { const L = items(p.id); return L.length ? `<optgroup label="${esc(p.name)}">${L.map(i => opt(i.id, i.name, o.item)).join('')}</optgroup>` : ''; }).join(''), used = a.id && findOrder(a.id)?.t.rows.length;
-      return `<h2 id="dt">${a.id ? 'Change order' : 'Register an order'}</h2>${a.id ? `<p class="sub">${esc(S.items.get(o.item)?.name)}, ${esc(pname(S.items.get(o.item)?.party))}</p>` : field('item', 'Item', 'आइटम', '', '', { opts: '<option value="">Choose an item</option>' + list })}${field('qty', 'Boxes ordered', 'ज़रूरी बॉक्स', o.qty)}${field('date', 'Order date', 'तारीख', o.date, '', { type: 'date' })}${field('due', 'Expected delivery date', 'डिलीवरी की तारीख', o.due, 'Leave blank if you do not know it yet. It will show as "No date".', { type: 'date', later: 1 })}<div id="live"></div>${actions(a.id ? 'Save order' : 'Register order', a.id && !used ? 'Delete' : '')}`; },
+      return `<h2 id="dt">${a.id ? 'Change order' : 'Register an order'}</h2>${a.id ? `<p class="sub">${esc(S.items.get(o.item)?.name)}, ${esc(pname(S.items.get(o.item)?.party))}</p>` : field('item', 'Item', 'आइटम', '', '', { opts: '<option value="">Choose an item</option>' + list })}${field('qty', 'Boxes ordered', 'ज़रूरी बॉक्स', o.qty)}${field('date', 'Order date', 'तारीख', o.date, 'For an upcoming order, choose the day work should start.', { type: 'date', later: 1 })}${field('due', 'Expected delivery date', 'डिलीवरी की तारीख', o.due, 'Leave blank if you do not know it yet. It will show as "No date".', { type: 'date', later: 1 })}<div id="live"></div>${actions(a.id ? 'Save order' : 'Register order', a.id && !used ? 'Delete' : '')}`; },
     live: a => { const id = S.orders.get(a.id)?.item || raw('item'), it = S.items.get(id), qty = num('qty'); if (!it || !(qty > 0)) return '<p class="small">Choose the item and quantity to see the sheets needed.</p>'; const w = Calc.sheetWeight(it), f = bookOf(it).free;
-      return nums([['Sheets needed', nf(qty)], ['Paper needed', kg(qty * w / 1000)]]) + `<p class="small" style="margin-top:8px">Sheet ${dim(it.w)} × ${dim(it.l)} ${UNIT}, ${nf(w, 1)} g.</p>${!a.id && (f.s || f.b) ? `<p style="margin-top:6px"><b>Old stock of this item: ${stockWords(f.s, f.b)}.</b> You can add it to this order after you register it.</p>` : ''}`; },
+      return nums([['Sheets needed', nf(qty)], ['Paper needed', kg(qty * w / 1000)]]) + `<p class="small" style="margin-top:8px">Sheet ${dim(it.w)} × ${dim(it.l)} ${UNIT}, ${nf(w, 1)} g.</p>${raw('date') > today() ? `<p style="margin-top:6px"><b>This is an upcoming order.</b> It is not counted in boxes to make until ${nice(raw('date'))}. On that day it moves to Pending by itself.</p>` : ''}${!a.id && (f.s || f.b) ? `<p style="margin-top:6px"><b>Old stock of this item: ${stockWords(f.s, f.b)}.</b> ${raw('date') > today() ? 'You can add it to this order when it starts.' : 'You can add it to this order after you register it.'}</p>` : ''}`; },
     save: a => { const old = S.orders.get(a.id), item = old?.item || raw('item'), qty = num('qty'), date = raw('date'), due = raw('due') || null, E = [], first = a.id && findOrder(a.id)?.t.rows[0]?.date, id = a.id || uid();
-      if (!S.items.has(item)) E.push({ f: 'item', m: 'Choose an item.' }); if (!(Number.isInteger(qty) && qty > 0)) E.push({ f: 'qty', m: 'Enter the number of boxes.' }); if (!date || date > today()) E.push({ f: 'date', m: 'Choose a date up to today.' }); else if (first && date > first) E.push({ f: 'date', m: `Work started on ${nice(first)}. Choose that day or earlier.` });
+      if (!S.items.has(item)) E.push({ f: 'item', m: 'Choose an item.' }); if (!(Number.isInteger(qty) && qty > 0)) E.push({ f: 'qty', m: 'Enter the number of boxes.' }); if (!date) E.push({ f: 'date', m: 'Choose a date.' }); else if (first && date > first) E.push({ f: 'date', m: `Work started on ${nice(first)}. Choose that day or earlier.` });
       if (due && date && due < date) E.push({ f: 'due', m: 'Delivery cannot be before the order date.' });
       if (!E.length && a.id && qty !== old.qty) { const p = broken(S.items.get(item), days(), orders().map(o => o.id === a.id ? { ...o, qty } : o)); if (p) E.push({ f: 'qty', m: `This does not fit the entry of ${nice(p.date)}.` }); }
       if (fail(E)) return; a.made = a.id ? '' : id; return put('orders', id, { item, qty, date, due }); },
-    after: a => { const x = a.made && findOrder(a.made), k = x && Calc.oldStock(x.bk, stockDay(x)); if (x && (k.s || k.b)) openForm('oldstock', { id: a.made }); },
+    after: a => { const x = a.made && findOrder(a.made), k = x && Calc.oldStock(x.bk, stockDay(x)); if (x && !soon(x) && (k.s || k.b)) openForm('oldstock', { id: a.made }); },
     del: a => drop('orders', a.id) },
   due: { html: a => { const x = findOrder(a.id); return `<h2 id="dt">Delivery date</h2><p class="sub">${esc(x.it.name)}, order of ${nf(x.o.qty)} boxes</p>${field('due', 'Expected delivery date', 'डिलीवरी की तारीख', x.o.due, '', { type: 'date', later: 1 })}${actions('Save date')}`; },
     save: a => { const due = raw('due'), o = S.orders.get(a.id); if (fail(!due ? [{ f: 'due', m: 'Choose a date.' }] : due < o.date ? [{ f: 'due', m: 'Delivery cannot be before the order date.' }] : [])) return; return put('orders', a.id, { due }); } },
@@ -630,6 +655,8 @@ document.addEventListener('click', e => {
   else if (k === 'erase') { if (b.dataset.sure) FORMS[b.dataset.kind].del({ id })?.then(said => toast(typeof said === 'string' ? said : 'Deleted'), x => toast(why(x))); else { b.dataset.sure = 1; b.textContent = 'Tap again / फिर दबाएं'; } }
   else if (k === 'peek') { ui.open.has(id) ? ui.open.delete(id) : ui.open.add(id); draw(true); }
   else if (k === 'seeasks') location.hash = 'asks'; else if (k === 'print') print();
+  else if (k === 'planprev' || k === 'plannext') { ui.plan = shift(ui.plan, k === 'planprev' ? -1 : 1); draw(true); }
+  else if (k === 'saveplan' || k === 'printsheet') { b.disabled = true; savePlan().then(n => { if (k === 'printsheet') print(); else if (n) toast('List saved. / सूची सेव हुई।'); }, x => { draw(true); toast(why(x)); }); }
   else if (k === 'yes' || k === 'no') { b.disabled = true; Store.decide(id, b.dataset.at, k === 'yes', seen).then(() => toast(k === 'yes' ? 'Approved. The numbers are changed.' : 'Closed. The numbers stay as they were.'), x => { draw(true); toast(why(x)); }); }
   else if (k === 'takeback') Store.takeBack(id).then(() => toast('Taken back. / वापस लिया।'), x => toast(why(x)));
   else if (k === 'morechanges') { changeMax += 20; liveNow(); }
@@ -657,6 +684,8 @@ $('#dlg').addEventListener('input', e => { liveNow(); if (dlg?.key) draft.set(dl
 $('#dlg').addEventListener('cancel', e => { e.preventDefault(); closeForm(); });
 document.addEventListener('change', e => {
   const t = e.target; if (t.id === 'day' && t.value) { ui.day = t.value > today() ? today() : t.value; draw(true); }
+  else if (t.id === 'plan' && t.value) { ui.plan = t.value; draw(true); }
+  else if (t.dataset?.tick) { if (ui.ticks?.date !== ui.plan) ui.ticks = { date: ui.plan, on: new Map() }; ui.ticks.on.set(t.dataset.tick, t.checked); const id = t.dataset.tick; draw(true); document.querySelector(`[data-tick="${CSS.escape(id)}"]`)?.focus(); }
   else if (t.id === 'range') { ui.range = t.value; draw(true); $('#range')?.focus(); } else if ((t.id === 'from' || t.id === 'to') && t.value) { ui[t.id] = t.value; if (ui.from > ui.to) ui[t.id === 'from' ? 'to' : 'from'] = t.value; draw(true); }
 });
 document.addEventListener('focusout', () => { if (pending) setTimeout(() => draw(), 0); });

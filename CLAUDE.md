@@ -3,7 +3,7 @@
 A daily production register for a corrugated box factory in India. The owner is not a programmer: explain in plain, short English, no jargon, and give phone steps when he has to do something.
 
 ## How it is used
-- **Factory person** (role `entry`): opens Daily entry on a phone, enters only real numbers for each running order. Sees Daily entry and Orders only.
+- **Factory person** (role `entry`): opens Daily entry on a phone, enters only real numbers for each running order. Sees Daily entry, Production sheet and Orders only.
 - **Owner** (role `owner`): registers parties, items and orders, reads Summary, Factory and Parties, and approves requests.
 - Clients never get a login. "Party" means client.
 
@@ -18,6 +18,8 @@ A daily production register for a corrugated box factory in India. The owner is 
 - **"Spoiled sheets by GSM"** is only on the Factory page: spoiled sheets × the weight of one sheet as weighed. Different layers (140 / 105 / 105) get their own line. No limit and no red colour.
 - **Every order has its own ledger** for sheets and for boxes. It opens at 0, "boxes to make" and "boxes to send" open at the order quantity and fall to 0. Yesterday's closing is today's opening, always calculated, never typed.
 - **Old stock** is what finished orders left over, and opening stock. It goes into an order only when the owner presses "Add old stock" and types how much, never by itself and never more than there is. It lowers "boxes to make". The person chooses which order gets it.
+- **Upcoming orders** (agreed 30 Dec 2026): an order with a future date, the day work should start. It is in its own list, is not counted in boxes to make and is not in Daily entry. On its date it becomes Pending by itself. To start early, change its date. Only owners add orders.
+- **Production sheet** (agreed 30 Dec 2026): a paper for the production line, one for each day. An owner or the factory person ticks the orders to run. Printed: party, item, box and sheet dimension, GSM, Total Order (full order), Required Quantity (boxes left to make at the start of that day), and a last row that adds up Required Quantity only. Left blank for the line to write: Production (boxes made), start time, end time, actual weight (one sheet). The list is saved. The factory person cannot change the list of a past day.
 - **Statuses:** Pending (nothing made), In progress, Yet to be dispatched (all made, some still to send), Complete. Use the words "Boxes to make" and "Boxes ready to send", never "load".
 - Every order asks for an expected delivery date. It may be blank ("No date"). Late orders come first.
 - **Checks:** red stops saving, yellow warns once and then saves. Messages are in English and Hindi. Two orders at the same time is only a warning.
@@ -38,7 +40,7 @@ A daily production register for a corrugated box factory in India. The owner is 
 
 ## Data
 Documents in the table `docs`, one per id:
-`parties {name}` · `items {party,name,bl,bw,bh,w,l,g1,g2,g3,s0,b0,off}` (sizes `bl,bw,bh,w,l` are stored in decimal inches: 83 sut is 10.375) · `orders {item,qty,date,due?,done?,take?:{id:{date,s,b}}}` (`take` = old stock added) · `settings/limits {wt,over}` · `days/YYYY-MM-DD {e:{orderId:{made,wt,boxes,bad,out,t1,t2,h[]}}, c:{itemId:{s,b}}, x:{id:{cat,amt,note}}, raddi, closed}` (`bad` = spoiled sheets) · `asks {date,patch,was,why,who,name,at,state,by,done}` (requests; `state` is wait, yes, no or back).
+`parties {name}` · `items {party,name,bl,bw,bh,w,l,g1,g2,g3,s0,b0,off}` (sizes `bl,bw,bh,w,l` are stored in decimal inches: 83 sut is 10.375) · `orders {item,qty,date,due?,done?,take?:{id:{date,s,b}}}` (`take` = old stock added) · `settings/limits {wt,over}` · `days/YYYY-MM-DD {e:{orderId:{made,wt,boxes,bad,out,t1,t2,h[]}}, c:{itemId:{s,b}}, x:{id:{cat,amt,note}}, raddi, closed}` (`bad` = spoiled sheets) · `plans/YYYY-MM-DD {o:{orderId:true}}` (production sheet: only the ticked orders, a removed one is null) · `asks {date,patch,was,why,who,name,at,state,by,done}` (requests; `state` is wait, yes, no or back).
 Entries saved before 30 Dec 2026 have `used` and `wip` in place of `bad`. They are never rewritten: `book()` reads their waste as spoiled sheets, until someone edits them. On its first run the new server writes the old stock those orders took by themselves into `take`, once (`convert()` in `public/calc.js`, `old_stock` in the table `meta`).
 Every write is also kept in the table `log` with the person's name, and so are changes to logins (`col` is `people`, never a password). Owners read it as short lines under **Setup → Changes** (`changes()` in `src/worker.js`, `changeLines()` in `public/app.js`).
 

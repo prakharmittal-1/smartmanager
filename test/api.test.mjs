@@ -58,6 +58,13 @@ test('the factory person changes the numbers of today, but cannot delete, and ca
   for (const k of [1, 5, -1]) for (const d of [{ e: { q1: { made: 1 } } }, { raddi: 3 }, { x: { a: { cat: 'Labour', amt: 1 } } }]) assert.equal(await put(worker, DAY(k), d), '403 needs_owner', DAY(k));
   assert.equal(await put(owner, DAY(1), { e: { q1: { made: 100, wt: 200, boxes: 50, bad: 2 } }, raddi: 3 }), '200');
 });
+test('the factory person picks the orders of the production sheet for today and later, and nothing else goes in it', async () => {
+  const plan = (sid, day, d, op = 'update') => write(sid, op, 'plans', day, d).then(r => r.status);
+  assert.equal(await plan(worker, DAY(), { o: { o1: true, o2: true } }), 200); assert.equal(await plan(worker, DAY(), { o: { o1: null } }), 200); assert.equal(await plan(worker, DAY(-1), { o: { o1: true } }), 200);
+  assert.deepEqual((await doc(worker, 'plans', DAY())).o, { o1: null, o2: true });
+  assert.equal(await plan(worker, DAY(2), { o: { o1: true } }), 403); assert.equal(await plan(worker, DAY(), { o: {} }, 'set'), 403); assert.equal((await write(worker, 'delete', 'plans', DAY())).status, 403); assert.equal(await plan(owner, DAY(2), { o: { o1: true } }), 200);
+  for (const d of [{ o: { o1: 5 } }, { o: 1 }, { x: 1 }, { o: { '<b>': true } }]) assert.equal(await plan(owner, DAY(), d), 400, JSON.stringify(d)); assert.equal(await plan(owner, 'soon', { o: {} }), 400);
+});
 test('a closed day is locked for everybody until the owner opens it', async () => {
   const D = DAY(2), put = (sid, d, op = 'update') => write(sid, op, 'days', D, d).then(r => [r.status, r.body.error].filter(x => x !== undefined).join(' '));
   assert.equal(await put(owner, { e: { q1: { made: 5, wt: 200 } }, raddi: 1 }), '200'); assert.equal(await put(worker, { closed: 'now' }), '200');
