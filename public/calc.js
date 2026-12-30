@@ -140,12 +140,24 @@
     return t;
   }
 
-  /* Wastage in grams for each GSM. list = [{it, rows}] */
+  /* Weight of spoiled sheets in grams for each GSM. list = [{it, rows}] */
   const gsmName = it => { const L = layers(it).map(x => x ?? '?'); return L.every(x => x === L[0]) ? String(L[0]) : L.join(' / '); };
   function byGsm(list) {
     const m = new Map();
     for (const { it, rows } of list) for (const r of rows) if (r.cons) { const k = gsmName(it), x = m.get(k) || { gsm: k, sheets: 0, g: 0, boxes: 0 }; x.sheets += r.waste; x.g += r.scrapKg * 1000; x.boxes += r.boxes; m.set(k, x); }
     return [...m.values()].sort((a, b) => a.gsm.localeCompare(b.gsm, 'en', { numeric: true }));
+  }
+
+  /* Expected and real wastage, day by day. Expected is 12 g for each box made, whatever the GSM, and covers everything: cutting and spoiled sheets.
+     Real is the raddi weighed that day for the whole factory. A day without raddi has real null and is left out of the total. It is only a comparison: it never adds sheets to an order.
+     rows are the ledger rows of all items. All weights in kg. */
+  const WASTE_G = 12;
+  function wastage(days, rows, a = '0000', z = '9999') {
+    const m = new Map(), at = date => { if (!m.has(date)) m.set(date, { date, boxes: 0, exp: 0, real: null, bad: 0 }); return m.get(date); };
+    for (const r of rows) if (r.date >= a && r.date <= z && (r.boxes || r.waste)) { const x = at(r.date); x.boxes += r.boxes; x.exp += (r.boxes * WASTE_G) / 1000; x.bad += r.scrapKg; }
+    for (const d of days) if (d.date >= a && d.date <= z && isNum(d.raddi)) at(d.date).real = d.raddi;
+    const list = [...m.values()].sort(byDate).reverse(), on = list.filter(x => x.real !== null), sum = (L, k) => L.reduce((t, x) => t + x[k], 0);
+    return { list, missing: list.filter(x => x.real === null).map(x => x.date), total: on.length ? { days: on.length, boxes: sum(on, 'boxes'), exp: sum(on, 'exp'), real: sum(on, 'real'), bad: sum(on, 'bad') } : null };
   }
 
   /* wt: % a weighed sheet may be away from its worked-out weight. over: % of boxes that may be made over the order. */
@@ -213,6 +225,6 @@
     return { errors, warns, row };
   }
 
-  const api = { sheetSize, readSize, showSize, inSut, SUT, JOINT, PLY, WAVE, layers, paperArea, sheetWeight, mins, book, problem, oldStock, convert, taken, total, pct, byGsm, gsmName, finished, runningOn, needs, check, LIMITS, FIELDS, PARTS };
+  const api = { sheetSize, readSize, showSize, inSut, SUT, JOINT, PLY, WAVE, layers, paperArea, sheetWeight, mins, book, problem, oldStock, convert, taken, total, pct, byGsm, gsmName, wastage, WASTE_G, finished, runningOn, needs, check, LIMITS, FIELDS, PARTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Calc = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -7,7 +7,7 @@ The items under Done were asked for by the owner. The rest is a suggested order.
 - **Edit and Delete** on saved daily entries, for owners.
 - **List of changes** in Setup: who changed what, and when.
 - **Three small forms** for each order, a short daily list, and typed numbers kept if the page closes.
-- **Spoiled sheets** in place of sheets used and still in process. **Old stock** added by hand. **Wastage in grams** by GSM.
+- **Spoiled sheets** in place of sheets used and still in process. **Old stock** added by hand. **Expected wastage** of 12 g a box, compared with raddi.
 - **Summary page** with statuses, delivery dates and late orders, for printing on one page.
 - **Approval** of changes to older days and of every Delete. Closed days are locked.
 

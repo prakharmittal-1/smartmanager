@@ -46,6 +46,10 @@ b=C.book(it,[K],[{date:'2026-12-24',e:{k:{made:300,wt:225,boxes:190,bad:10,out:1
 // wastage in grams for each GSM: the sheet as it was weighed. Different layers get their own line
 const mix={...it,id:'m',g1:140,g2:105,g3:105},gs=C.byGsm([{it,rows:C.book(it,[K],D).rows},{it:mix,rows:C.book(mix,[{...K,item:'m'}],[{date:'2026-12-24',e:{k:{made:100,wt:200,boxes:80,bad:4}}}]).rows}]);
 A.deepEqual(gs.map(x=>[x.gsm,x.sheets,Math.round(x.g),x.boxes]),[['120',80,18000,1000],['140 / 105 / 105',4,800,80]]);
+// expected and real wastage: 12 g for each box made against the raddi of the day. A day without raddi is not compared
+const wr=[{date:'2026-12-29',boxes:20933,waste:439,scrapKg:128.322},{date:'2026-12-30',boxes:1000,waste:0,scrapKg:0}];let w=C.wastage([{date:'2026-12-29'}],wr);A.equal(w.total,null);A.deepEqual(w.missing,['2026-12-30','2026-12-29']);
+w=C.wastage([{date:'2026-12-29',raddi:380},{date:'2026-12-31',raddi:0}],wr);near(w.total.exp,251.196,1e-9);A.deepEqual([w.total.real,w.total.days,w.total.boxes,w.missing],[380,2,20933,['2026-12-30']]);near(1000*w.total.real/w.total.boxes,18.2);A.equal(C.wastage([{date:'2026-12-29',raddi:0}],wr,'2026-12-29','2026-12-29').list[0].real,0);
+A.equal(C.needs(C.book(it,[K],[])).get('k').short,1000); // never extra sheets for wastage
 // checks. Every message is in English and Hindi
 const o1={id:'o1',item:'a',qty:5000,date:'2026-12-24'},o2={id:'o2',item:'a',qty:1000,date:'2026-12-26'};
 const ck=(part,v,d=[],date='2026-12-28',O=[o1],id='o1',L)=>{const was=d.find(x=>x.date===date)?.e?.[id]||{},r=C.check(it,O,d,date,id,{...was,...Object.fromEntries((part==='made'?['made','wt']:C.PARTS[part]).map(f=>[f,null])),...v},L,part,i=>i.toUpperCase());for(const m of [...r.errors,...r.warns])A.match(m.hi,/[\u0900-\u097f]/);return r},E=r=>r.errors.map(e=>e.f),W=r=>r.warns.map(w=>w.m);
