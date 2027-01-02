@@ -4,7 +4,7 @@
   let rev = 0, user = null, loaded = false, timer = 0, busy = null;
   const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
   async function call(path, body) {
-    let r; try { r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-register': '2' }, body: JSON.stringify(body) } : {}); } catch { throw { code: 'offline' }; }
+    let r; try { r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json', 'x-register': '3' }, body: JSON.stringify(body) } : {}); } catch { throw { code: 'offline' }; }
     let d = {}; try { d = await r.json(); } catch { /* handled by the status */ }
     if (r.ok) return d;
     if (r.status === 401 && d.error === 'signed_out' && user) location.reload();

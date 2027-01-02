@@ -32,6 +32,19 @@ const take=(o,...L)=>({...o,take:Object.fromEntries(L.map(([date,s,x],i)=>['t'+i
 b=C.book(it5,[take(K,['2026-12-24',10,25])],day);t=b.orders.get('k');A.equal(C.problem(b),null);A.deepEqual([t.s,t.b,b.free.s,b.free.b,t.rows[0].make1,b.s,b.b],[10,10,40,5,880,50,15]);
 A.equal(C.problem(C.book(it5,[take(K,['2026-12-24',0,31])],[])).kind,'old');A.equal(C.problem(C.book(it5,[{...take(K,['2026-12-24',0,31]),take:{t0:null}}],[])),null);
 A.deepEqual(C.oldStock(C.book(it5,[take(K,['2026-12-26',20,25])],[]),'2026-12-24'),{s:30,b:5}); // what is promised on a later day cannot be added twice
+// old stock used in the day's entry does the same as old stock added on the order
+const use=(os,ob,out=110)=>[{date:'2026-12-24',e:{k:{...day[0].e.k,out,os,ob}}}];
+{const a=C.book(it5,[take(K,['2026-12-24',10,25])],day),z=C.book(it5,[K],use(10,25)),L=q=>[C.problem(q),q.free,q.s,q.b,q.orders.get('k').rows,C.needs(q).get('k'),C.toMakeOn(q.orders.get('k'),'2026-12-24')];A.deepEqual(L(z),L(a));}
+A.equal(C.problem(C.book(it5,[K],use(0,31,0))).kind,'old');
+{const W={date:'2026-12-24',e:{}},c=(v,part,D=[W])=>C.check(it5,[K],D,'2026-12-24','k',v,{},part);
+ A.deepEqual(c({out:25},'sent').short,{s:0,b:25});A.equal(c({out:25},'sent').errors.length,1);A.deepEqual(c({out:25,ob:25},'sent').errors,[]);A.deepEqual(c({boxes:20,bad:5},'boxes').short,{s:25,b:0});A.deepEqual(c({boxes:20,bad:5,os:25},'boxes').errors,[]);
+ A.match(c({out:31,ob:31},'sent').errors[0].m,/not enough old stock/);
+ // stock used on a later day cannot be used again on an earlier one
+ A.match(c({out:25,ob:25},'sent',[W,{date:'2026-12-26',e:{k:{ob:10,out:10}}}]).errors[0].m,/not enough old stock on 2026-12-26/);}
+// Manan's order: 3,000 boxes of old stock used and sent on the same day, after the day is over
+{const o={id:'z',item:'a',qty:3000,date:'2026-12-31'},i={...it,b0:7084},late={...o,take:{x:{date:'2027-01-02',s:0,b:3000}}};
+ A.deepEqual(C.check(i,[late],[],'2026-12-31','z',{out:3000},{},'sent').short,{s:0,b:3000});
+ A.deepEqual(C.check(i,[o],[],'2026-12-31','z',{out:3000,ob:3000},{},'sent').errors,[]);const q=C.book(i,[o],[{date:'2026-12-31',e:{z:{out:3000,ob:3000}}}]);A.deepEqual([q.orders.get('z').end,q.free.b,C.total(q.rows).boxes],['2026-12-31',4084,0]);}
 // the owner's example: 3,600 boxes ordered, 2,744 old boxes added, 856 left to make
 b=C.book({...it,b0:2744},[take({...K,qty:3600},['2026-12-25',0,2744])],[]);A.deepEqual(C.needs(b).get('k'),{pending:3600,ready:2744,toMake:856,short:856,open:true});
 // left-over of a finished order goes to old stock, and the next order gets it only when it is added
@@ -72,11 +85,11 @@ const open=[{date:'2026-12-27',e:{o1:{made:500,wt:225,boxes:300,bad:20}}}];let c
 const before=[{date:'2026-12-24',e:{k:{made:100,wt:225,used:120,boxes:115,out:130}}}],cv=C.convert([it5],[K],before);A.deepEqual(cv,[{id:'k',take:{'d2026-12-24':{date:'2026-12-24',s:20,b:15}}}]);
 b=C.book(it5,[{...K,take:cv[0].take}],before);A.deepEqual([C.problem(b),b.free.s,b.free.b,b.orders.get('k').s,b.orders.get('k').b,b.orders.get('k').rows[0].waste],[null,30,15,0,0,5]);A.deepEqual(C.convert([it5],[{...K,take:cv[0].take}],before),[]);
 // random runs: nothing is lost between opening and closing, for the item and for each order
-let seed=7;const rnd=m=>(seed=(seed*1103515245+12345)%2147483648)%m,it9={...it,s0:120,b0:80};let ends=0,moved=0;
+let seed=7;const rnd=m=>(seed=(seed*1103515245+12345)%2147483648)%m,it9={...it,s0:120,b0:80};let ends=0,moved=0,inday=0;
 for(let k=0;k<500;k++){let Q=[{...o1,qty:500,date:'2026-11-01'},{...o2,qty:260,date:'2026-11-02'}];const ds=[];let bk;
  for(let i=1;i<=9;i++){const date='2026-11-0'+i,day={date,e:{}};
   if(!rnd(4)){const x=rnd(2),f=C.oldStock(C.book(it9,Q,ds),date);if(Q[x].date<=date){const Q2=Q.map((o,j)=>j===x?{...o,take:{...o.take,['t'+i]:{date,s:rnd(f.s+1),b:rnd(f.b+1)}}}:o);if(!C.problem(C.book(it9,Q2,ds)))Q=Q2}}
-  ds.push(day);for(const o of Q){if(o.date>date)continue;for(const [p,v] of [['made',{made:rnd(400),wt:200+rnd(50)}],['boxes',{boxes:rnd(300),bad:rnd(20)}],['sent',{out:rnd(300)}]]){if(rnd(3)===0)continue;const n={...(day.e[o.id]||{}),...v};if(!C.check(it9,Q,ds,date,o.id,n,{},p).errors.length)day.e[o.id]=n}}}
+  ds.push(day);for(const o of Q){if(o.date<=date&&!rnd(4)){const f=C.oldStock(C.book(it9,Q,ds),date),old={os:rnd(f.s+1),ob:rnd(f.b+1)};day.e[o.id]=old;if(C.problem(C.book(it9,Q,ds)))delete day.e[o.id];else inday+=old.os+old.ob}if(o.date>date)continue;for(const [p,v] of [['made',{made:rnd(400),wt:200+rnd(50)}],['boxes',{boxes:rnd(300),bad:rnd(20)}],['sent',{out:rnd(300)}]]){if(rnd(3)===0)continue;const n={...(day.e[o.id]||{}),...v};if(!C.check(it9,Q,ds,date,o.id,n,{},p).errors.length)day.e[o.id]=n}}}
  bk=C.book(it9,Q,ds);A.equal(C.problem(bk),null);const t=C.total(bk.rows);A.equal(120+t.made,bk.s+t.boxes+t.waste);A.equal(80+t.boxes,bk.b+t.out);A.ok(bk.free.s>=0&&bk.free.b>=0);
  for(const q of bk.orders.values()){const z=C.total(q.rows);if(q.end)ends++;moved+=q.fs+q.fb;A.equal(z.made+q.fs,z.boxes+z.waste+q.s+q.leftS);A.equal(z.boxes+q.fb,z.out+q.b+q.leftB);for(let i=1;i<q.rows.length;i++){const p=q.rows[i-1],r=q.rows[i];A.equal(r.send0,p.send1);A.equal(r.make0,p.make1);if(!q.end||p.date<q.end){A.equal(r.s0,p.s1);A.equal(r.b0,p.b1)}}}}
-A.ok(ends>50&&moved>1000,ends+' '+moved);console.log('all calculation tests pass; 500 random runs tally for the item and for every order ('+ends+' finished orders)');
+A.ok(ends>50&&moved>1000&&inday>1000,ends+' '+moved);console.log('all calculation tests pass; 500 random runs tally for the item and for every order ('+ends+' finished orders)');

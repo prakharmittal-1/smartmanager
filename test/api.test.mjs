@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 const PORT = 8799, BASE = `http://localhost:${PORT}`, dir = mkdtempSync(join(tmpdir(), 'register-'));
 const key = s => createHash('sha256').update(s).digest('hex'), salt = key('salt').slice(0, 32);
 let server;
-const call = (sid, path, body, headers = {}) => fetch(`${BASE}/api/${path}`, { method: body ? 'POST' : 'GET', headers: { ...(body ? { 'content-type': 'application/json', 'x-register': '2' } : {}), ...(sid ? { cookie: `sid=${sid}` } : {}), ...headers }, body: body && JSON.stringify(body) })
+const call = (sid, path, body, headers = {}) => fetch(`${BASE}/api/${path}`, { method: body ? 'POST' : 'GET', headers: { ...(body ? { 'content-type': 'application/json', 'x-register': '3' } : {}), ...(sid ? { cookie: `sid=${sid}` } : {}), ...headers }, body: body && JSON.stringify(body) })
   .then(async r => ({ status: r.status, sid: /sid=([0-9a-f]{64})/.exec(r.headers.get('set-cookie') || '')?.[1], cookie: r.headers.get('set-cookie'), body: await r.json() }));
 const write = (sid, op, col, id, data) => call(sid, 'write', { op, col, id, data });
 const read = async (sid, since = 0) => (await call(sid, 'data?since=' + since)).body;
@@ -117,6 +117,18 @@ test('the list of changes shows old and new values, for owners only, and never a
   assert.ok(r.body.changes.some(c => c.col === 'people' && c.op === 'add' && c.data.label === 'Ramesh'));
   assert.ok(!JSON.stringify(r.body).includes(salt) && !JSON.stringify(r.body).includes(key('123456')));
   assert.equal((await call(worker, 'changes')).status, 403); assert.equal((await call(null, 'changes')).status, 401);
+});
+test('old stock is used in the entry of the day, and never more than there is', async () => {
+  await write(owner, 'set', 'items', 'i7', { party: 'p', name: 'Old', w: 20, l: 41.5, g1: 120, g2: 120, g3: 120, s0: 10, b0: 100 }); for (const o of ['z1', 'z2']) await write(owner, 'set', 'orders', o, { item: 'i7', qty: 80, date: DAY(9) });
+  const put = (sid, day, e) => write(sid, 'update', 'days', day, { e }).then(r => [r.status, r.body.error].filter(x => x !== undefined).join(' '));
+  assert.equal(await put(worker, DAY(), { z1: { ob: 101 } }), '409 no_old'); assert.equal(await put(owner, DAY(), { z1: { os: 11 } }), '409 no_old'); assert.equal(await put(worker, DAY(), { z1: { ob: -1 } }), '400 bad_day');
+  const R = await Promise.all([put(worker, DAY(), { z1: { ob: 60, out: 60 } }), put(owner, DAY(), { z2: { ob: 60, out: 60 } })]); assert.deepEqual(R.sort(), ['200', '409 no_old']); // two people at once
+  const won = (await doc(owner, 'days', DAY())).e.z1 ? 'z1' : 'z2', lost = won === 'z1' ? 'z2' : 'z1';
+  assert.equal(await put(worker, DAY(), { [won]: { ob: null, os: null } }), '403 needs_owner'); assert.equal(await put(worker, DAY(1), { [lost]: { ob: 5 } }), '403 needs_owner');
+  const D = DAY(1), id = `${D}_e_${lost}_out`; assert.equal((await call(worker, 'ask', { date: D, patch: { e: { [lost]: { out: 30, ob: 30 } } } })).status, 200);
+  const a = (await doc(owner, 'asks', id)); assert.equal((await call(owner, 'decide', { id, at: a.at, yes: true, rev: (await read(owner)).rev })).status, 200); assert.equal((await doc(owner, 'days', D)).e[lost].ob, 30);
+  assert.equal(await put(owner, DAY(2), { [lost]: { ob: 11 } }), '409 no_old'); // 10 are left, the rest is used on later days
+  assert.equal((await call(worker, 'ask', { date: D, patch: { e: { [lost]: { ob: null, os: null } } } })).status, 200); assert.equal((await doc(owner, 'asks', `${D}_e_${lost}_old`)).state, 'wait');
 });
 test('requests from another site are refused', async () => {
   assert.equal((await call(owner, 'write', { op: 'set', col: 'parties', id: 'z', data: {} }, { origin: 'https://example.com' })).status, 403); assert.equal((await call(owner, 'write', { op: 'set', col: 'parties', id: 'z', data: {} }, { 'x-register': '' })).status, 403);

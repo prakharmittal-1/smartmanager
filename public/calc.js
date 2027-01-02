@@ -1,5 +1,5 @@
 /* Calculations for the sheet to box register. No page code here, so it can be tested alone.
-   Entries are kept per day and per order: day.e[orderId] = {made, wt, t1, t2, boxes, bad, out}. bad = spoiled sheets.
+   Entries are kept per day and per order: day.e[orderId] = {made, wt, t1, t2, boxes, bad, out, os, ob}. bad = spoiled sheets. os and ob = old sheets and old boxes used for the order that day.
    Entries saved before 30 Dec 2026 have used (sheets used) and wip (still in process) in place of bad. They are read as they were meant.
    Openings are never typed: each day starts from the last closing. */
 (function (root) {
@@ -33,6 +33,7 @@
 
   const KEYS = ['made', 'cons', 'boxes', 'out', 'expd', 'waste', 'expKg', 'usedKg', 'wasteKg', 'heavyKg', 'scrapKg', 'mins'];
   const byDate = (x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
+  /* Old stock added on the order itself. This is how it was kept before 2 Jan 2027. Now it is in the day's entry, as os and ob. */
   const taken = o => Object.entries(o.take || {}).filter(([, x]) => x).map(([id, x]) => ({ id, date: x.date, s: n(x.s), b: n(x.b) })).sort(byDate);
 
   /* Runs one item, with all its orders, through every day. Every order keeps its own ledger:
@@ -40,11 +41,12 @@
        boxes    opening + made + added from old stock - sent = closing
        to make  boxes ordered, less boxes made or added from old stock, day by day
        to send  boxes ordered, less boxes sent, day by day
-     Old stock of the item = its opening stock and what finished orders left over. An order gets it only when the owner adds it:
-     order.take = {id: {date, s, b}}. */
+     Old stock of the item = its opening stock and what finished orders left over. An order gets it only when a person uses it for that order:
+     os and ob in the entry of the day, or order.take = {id: {date, s, b}} from before 2 Jan 2027. */
   function book(it, orders, days) {
     const calc = sheetWeight(it), mine = orders.filter(o => o.item === it.id).sort((x, y) => byDate(x, y) || (x.id < y.id ? -1 : 1));
-    const O = new Map(mine.map(o => [o.id, { o, rows: [], s: 0, b: 0, left: 0, out: 0, boxes: 0, fs: 0, fb: 0, leftS: 0, leftB: 0, end: '' }])), rows = [], takes = mine.flatMap(o => taken(o).map(x => ({ ...x, t: O.get(o.id) })));
+    const O = new Map(mine.map(o => [o.id, { o, rows: [], s: 0, b: 0, left: 0, out: 0, boxes: 0, fs: 0, fb: 0, leftS: 0, leftB: 0, end: '' }])), rows = [], used = o => days.filter(d => d.e && d.e[o.id] && (n(d.e[o.id].os) || n(d.e[o.id].ob))).map(d => ({ date: d.date, s: n(d.e[o.id].os), b: n(d.e[o.id].ob) })),
+      takes = mine.flatMap(o => [...taken(o), ...used(o)].map(x => ({ ...x, t: O.get(o.id) })));
     const free = { s: n(it.s0), b: n(it.b0) }, D = new Map(days.map(d => [d.date, d])); let last = null;
     const all = k => free[k] + [...O.values()].reduce((a, t) => a + t[k], 0), goal = t => Math.max(0, n(t.o.qty) - t.boxes - t.fb);
     const dates = new Set([...mine.map(o => o.done).filter(Boolean), ...takes.map(x => x.date)]); for (const d of days) if ((d.c && d.c[it.id]) || mine.some(o => d.e && d.e[o.id])) dates.add(d.date);
@@ -202,7 +204,7 @@
     }
     if (part === 'boxes') { if (blank('boxes')) err('boxes', 'Enter the boxes made. Type 0 if none.', 'कितने बॉक्स बने, भरें। कोई नहीं तो 0 लिखें।'); if (blank('bad')) err('bad', 'Enter spoiled sheets. Type 0 if none.', 'खराब शीट भरें। कोई नहीं तो 0 लिखें।'); }
     if (part === 'sent' && blank('out')) err('out', 'Enter the boxes sent. Type 0 if none.', 'कितने बॉक्स भेजे, भरें। कोई नहीं तो 0 लिखें।');
-    if (errors.length) return { errors, warns, row: null };
+    if (errors.length) return { errors, warns, row: null, short: { s: 0, b: 0 } };
     const day = days.find(d => d.date === date) || { date }, bk = book(it, orders, [...days.filter(d => d.date !== date), Object.assign({}, day, { e: Object.assign({}, day.e, { [oid]: v }) })]);
     const t = bk.orders.get(oid), row = t.rows.find(r => r.date === date), first = part === 'made' ? 'made' : part === 'boxes' ? 'boxes' : 'out';
     if (part === 'made') {
@@ -214,7 +216,8 @@
     if (boxes < 0) err(part === 'made' ? 'made' : first, `Only ${f(boxes + row.out)} boxes are available for this order.${part === 'boxes' ? ` ${f(row.out)} are entered as sent.` : ''}`, `इस ऑर्डर के सिर्फ ${f(boxes + row.out)} बॉक्स हैं।${part === 'boxes' ? ` ${f(row.out)} भेजे लिखे हैं।` : ''}`);
     if (!errors.length) {
       const was = problem(book(it, orders, days)), p = problem(bk); /* something that was already wrong does not stop a correction */
-      if (p && !(was && was.date <= p.date && was.date !== date)) err(first, `This does not fit the entry of ${p.date}. Check that day.`, `यह ${p.date} की एंट्री से मेल नहीं खाता। वह दिन देखें।`);
+      if (p && p.kind === 'old' && !(was && was.date <= p.date)) err(first, `There is not enough old stock on ${p.date}.`, `${p.date} को इतना पुराना स्टॉक नहीं है।`);
+      else if (p && !(was && was.date <= p.date && was.date !== date)) err(first, `This does not fit the entry of ${p.date}. Check that day.`, `यह ${p.date} की एंट्री से मेल नहीं खाता। वह दिन देखें।`);
     }
     const q = n(t.o.qty);
     if (part === 'made') {
@@ -226,7 +229,7 @@
     }
     if (part === 'boxes' && row.boxes > 0 && t.boxes + t.fb > q * (1 + L.over / 100)) warn(`Total boxes made are ${f(t.boxes + t.fb)}. The order is ${f(q)}.`, `कुल बॉक्स ${f(t.boxes + t.fb)} बने। ऑर्डर ${f(q)} का है।`);
     if (part === 'sent' && row.out > 0 && t.out > q) warn(`Total boxes sent are ${f(t.out)}. The order is ${f(q)}.`, `कुल ${f(t.out)} बॉक्स भेजे। ऑर्डर ${f(q)} का है।`);
-    return { errors, warns, row };
+    return { errors, warns, row, short: { s: Math.max(0, -sheets), b: Math.max(0, -boxes) } }; /* short: what is missing to save these numbers */
   }
 
   const api = { sheetSize, readSize, showSize, inSut, SUT, JOINT, PLY, WAVE, layers, paperArea, sheetWeight, mins, book, problem, oldStock, convert, taken, total, pct, byGsm, gsmName, wastage, WASTE_G, finished, runningOn, upcoming, toMakeOn, needs, check, LIMITS, FIELDS, PARTS };

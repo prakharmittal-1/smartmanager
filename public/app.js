@@ -72,7 +72,7 @@ function drop(col, id) {
 }
 const WHY = { offline: 'Not saved. Check the internet connection and try again.', not_allowed: 'Your login cannot change this. Ask the owner.', too_big: 'Too much for one day. Nothing was saved.', busy: 'Someone else is saving the same day. Try again.', name_taken: 'This name already has a login.', own_login: 'You cannot remove your own login.',
   wrong_login: 'The name or password is wrong.', wait: 'Too many wrong tries. Wait 15 minutes and try again.', bad_name: 'Enter a name.',
-  day_closed: 'This day is closed. Ask the owner to open it. / यह दिन बंद है। मालिक से खुलवाएं।', needs_owner: 'This needs the owner\'s approval. Load the page again. / इसके लिए मालिक की मंज़ूरी चाहिए।', old_page: 'The register was updated. Load this page again, then save. / पेज फिर से खोलें।',
+  no_old: 'There is not enough old stock now. Someone may have used it. Look again. / इतना पुराना स्टॉक नहीं है। फिर से देखें।', day_closed: 'This day is closed. Ask the owner to open it. / यह दिन बंद है। मालिक से खुलवाएं।', needs_owner: 'This needs the owner\'s approval. Load the page again. / इसके लिए मालिक की मंज़ूरी चाहिए।', old_page: 'The register was updated. Load this page again, then save. / पेज फिर से खोलें।',
   gone: 'This entry is already deleted. Close the request. / यह एंट्री पहले ही हट चुकी है।', no_fit: 'Not approved. The change does not fit a later day. / यह बाद के दिन से मेल नहीं खाता।',
   already: 'Already decided, or taken back. / इस पर फैसला हो चुका है।', stale: 'Something changed just now. Look again, then press Approve. / अभी कुछ बदला है। फिर से देखें।' };
 WHY.bad_file = 'Choose another file.';
@@ -93,7 +93,7 @@ const askFor = (d, k, id, what) => { const a = S.asks.get(`${d}_${k}_${id}_${wha
 const askNote = (d, k, id) => [...S.asks.values()].filter(a => a.date === d && a.patch && (k === 'raddi' ? 'raddi' in a.patch : a.patch[k] && id in a.patch[k]) && a.state !== 'back').map(a => `<p class="small">${a.state === 'wait' ? `<span class="pill wait">${bi('Waiting for approval', 'मंज़ूरी बाकी है')}</span>` : a.state === 'yes' ? bi(`Approved by ${esc(a.by)}`, 'मंज़ूर') : `<b class="warnline">${bi(`Rejected by ${esc(a.by)}`, 'नामंज़ूर')}</b>`}</p>`).slice(-3).join('');
 
 /* ---------- numbers typed but not saved, kept on this phone ---------- */
-const DRAFTS = ['made', 'boxes', 'sent', 'raddi', 'expense'];
+const DRAFTS = ['made', 'boxes', 'sent', 'old', 'raddi', 'expense'];
 const draftKey = (kind, id = '') => `draft|${Store.user?.name}|${ui.day}|${kind}|${id || ''}`;
 const draft = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } }, drop: k => { try { localStorage.removeItem(k); } catch { /* private window */ } },
   tidy: () => { try { for (const k of Object.keys(localStorage)) if (k.startsWith('draft|') && k.split('|')[2] < shift(today(), -7)) localStorage.removeItem(k); } catch { /* private window */ } } };
@@ -156,7 +156,7 @@ function flow(a) {
 }
 const grams = v => nf(v) + ' g';
 const facts = r => { const L = [r.waste ? `Spoiled ${plural(r.waste, 'sheet')}, ${grams(r.scrapKg * 1000)}.` : '', r.wt ? `Weight ${nf(r.wt)} g.` : '', r.t1 ? `${clock(r.t1)} to ${clock(r.t2)}, ${hm(r.mins)}.` : ''].filter(Boolean).join(' '); return L ? `<p class="small">${L}</p>` : ''; };
-const past = h => `<details><summary>Changed ${h.length === 1 ? 'once' : h.length + ' times'}</summary><p class="small">${h.map(x => `Before ${esc(new Date(x.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}: ${[['made', 'made'], ['boxes', 'boxes'], ['bad', 'spoiled'], ['used', 'used'], ['out', 'sent'], ['wt', 'weight']].filter(([k]) => typeof x[k] === 'number').map(([k, w]) => `${w} ${nf(x[k])}`).join(', ') || 'empty'}${x.t1 ? `, ${clock(x.t1)} to ${clock(x.t2)}` : ''}`).join('<br>')}</p></details>`;
+const past = h => `<details><summary>Changed ${h.length === 1 ? 'once' : h.length + ' times'}</summary><p class="small">${h.map(x => `Before ${esc(new Date(x.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}: ${[['made', 'made'], ['boxes', 'boxes'], ['bad', 'spoiled'], ['ob', 'old boxes'], ['os', 'old sheets'], ['used', 'used'], ['out', 'sent'], ['wt', 'weight']].filter(([k]) => typeof x[k] === 'number').map(([k, w]) => `${w} ${nf(x[k])}`).join(', ') || 'empty'}${x.t1 ? `, ${clock(x.t1)} to ${clock(x.t2)}` : ''}`).join('<br>')}</p></details>`;
 /* Edit and Delete for something already saved. A factory person can edit today's numbers; older days and Delete go to the owner. The server checks it too. */
 const DEL = () => owner() ? bi('Delete', 'हटाएं') : bi('Ask to delete', 'हटाने के लिए पूछें');
 const tools2 = (kind, id, what) => `<div class="row"><button data-do="${kind}" data-id="${esc(id)}" aria-label="Edit ${esc(what)}">${bi('Edit', 'बदलें')}</button><button class="bad" data-do="erase" data-kind="${kind}" data-id="${esc(id)}" aria-label="Delete ${esc(what)}">${DEL()}</button></div>`;
@@ -164,14 +164,28 @@ const tools2 = (kind, id, what) => `<div class="row"><button data-do="${kind}" d
 /* The numbers of one order on one day. An entry saved before 30 Dec 2026 shows its waste as spoiled sheets. */
 const entryOf = (x, date) => { const v = day(date).e?.[x.o.id]; if (!v) return {}; const r = x.t.rows.find(q => q.date === date); return typeof v.bad === 'number' || v.boxes == null || !r ? v : { ...v, bad: r.waste }; };
 const PART = { made: ['Sheets made', 'शीट बनी', v => v.made], boxes: ['Boxes made', 'बॉक्स बने', v => v.boxes], sent: ['Boxes sent', 'बॉक्स भेजे', v => v.out] };
+/* An entry whose numbers were all taken out again counts as no entry */
+const filled = v => !!v && Object.entries(v).some(([k, y]) => k !== 'h' && y !== null && y !== undefined && y !== '');
 const WHAT = { made: 'made', boxes: 'boxes', sent: 'out' };
+/* Old stock that this order could use on a day. It is offered only while the order still needs boxes or sheets. */
+function oldFor(x, date) {
+  const k = Calc.oldStock(x.bk, date); if (x.done || x.o.date > date) return null;
+  const b = x.need.toMake > 0 ? k.b : 0, s = x.need.short > 0 ? k.s : 0; return b || s ? { b, s } : null;
+}
+const stockHi = (s, b) => [s ? `${nf(s)} पुरानी शीट` : '', b ? `${nf(b)} पुराने बॉक्स` : ''].filter(Boolean).join(' और ');
+const oldWords = (s, b) => [s ? `${nf(s)} old ${s === 1 ? 'sheet' : 'sheets'}` : '', b ? `${nf(b)} old ${b === 1 ? 'box' : 'boxes'}` : ''].filter(Boolean).join(' and ');
+const USE = () => bi('Use old stock', 'पुराना स्टॉक लें');
+function oldLine(x, date, locked) {
+  const v = day(date).e?.[x.o.id] || {}, k = !locked && oldFor(x, date), id = esc(x.o.id);
+  return (v.ob || v.os ? `<div class="oldline"><p>${bi(`<b>${oldWords(v.os, v.ob)}</b> used`, `${stockHi(v.os, v.ob)} लिए`)}</p>${locked ? '' : tools2('old', x.o.id, 'old stock')}</div>` : k ? `<div class="oldline"><p>${bi(`<b>${oldWords(k.s, k.b)}</b> available`, `${stockHi(k.s, k.b)} रखे हैं`)}</p><button data-do="old" data-id="${id}">${USE()}</button></div>` : '');
+}
 function entryCard(x, locked) {
-  const id = x.o.id, a = at(x, ui.day), v = entryOf(x, ui.day), has = !!day(ui.day).e?.[id], work = status(x) !== PENDING || has, open = ui.open.has(id), typed = Object.keys(PART).some(k => draft.get(draftKey(k, id)));
+  const id = x.o.id, a = at(x, ui.day), v = entryOf(x, ui.day), has = filled(day(ui.day).e?.[id]), work = status(x) !== PENDING || has, open = ui.open.has(id), typed = [...Object.keys(PART), 'old'].some(k => draft.get(draftKey(k, id)));
   const parts = `<div class="parts">${Object.entries(PART).map(([k, [en, hi, get]]) => { const n = get(v), wait = askFor(ui.day, 'e', id, WHAT[k]), un = draft.get(draftKey(k, id));
     return `<button data-do="${k}" data-id="${esc(id)}" ${locked ? 'disabled' : ''} class="${n == null ? '' : 'has'}"><b>${n == null ? '+' : nf(n)}</b>${en}<span lang="hi">${hi}</span>${un ? `<i>${bi('Not saved', 'सेव नहीं हुआ')}</i>` : wait ? `<i>${bi('Waiting', 'मंज़ूरी बाकी')}</i>` : k === 'boxes' && v.bad ? `<i>${nf(v.bad)} spoiled</i>` : ''}</button>`; }).join('')}</div>`;
   const line = x.done ? `Order of ${nf(x.o.qty)} boxes` : [`<b>${nf(Math.max(0, a.m1))}</b> to make`, `<b>${nf(a.b1)}</b> ready to send`, `<b>${nf(a.s1)}</b> sheets ready`].join(' · ');
   return `<div class="item ecard"><button class="head" data-do="peek" data-id="${esc(id)}" aria-expanded="${open}"><span><b>${esc(x.it.name)}</b> <span class="small">${esc(pname(x.it.party))}</span><br><span class="small">${line}</span></span><span class="tri" aria-hidden="true">${open ? '−' : '+'}</span></button>
-    ${work || open || typed ? parts : ''}${askNote(ui.day, 'e', id)}
+    ${work || open || typed ? parts : ''}${oldLine(x, ui.day, locked)}${askNote(ui.day, 'e', id)}
     ${open ? `<p class="small">Order of ${nf(x.o.qty)} boxes, ${nice(x.o.date)}. ${dueText(x)}</p>${flow(a)}${a.r ? facts(a.r) : ''}${day(ui.day).e?.[id]?.h?.length ? past(day(ui.day).e[id].h) : ''}${has && !locked ? `<button class="bad" data-do="erase" data-kind="entry" data-id="${esc(id)}">${owner() ? bi('Delete this entry', 'यह एंट्री हटाएं') : bi('Ask to delete this entry', 'एंट्री हटाने के लिए पूछें')}</button>` : ''}` : ''}</div>`;
 }
 function viewEntry() {
@@ -179,7 +193,7 @@ function viewEntry() {
   if (!S.items.size) return S.parties.size ? viewSetup() : startCard();
   if (!S.orders.size) return `<div class="empty"><h2>Register an order to start</h2><p>Running orders show here every day with their opening already filled in.</p><button class="main" data-do="order">Register an order</button></div>`;
   const d = day(ui.day), run = inOrder(allOrders().filter(x => Calc.runningOn(x.t, ui.day))), counts = live(d.c).filter(([id]) => S.items.has(id)), ex = live(d.x), locked = !!d.closed && owner();
-  const doneN = run.filter(x => d.e?.[x.o.id]).length, cc = counts.map(([id]) => {
+  const doneN = run.filter(x => filled(d.e?.[x.o.id])).length, cc = counts.map(([id]) => {
     const it = S.items.get(id), r = bookOf(it).rows.find(x => x.date === ui.day), say = (v, w) => v === 0 ? `${w} match` : `${nf(Math.abs(v))} ${w} ${v < 0 ? 'missing' : 'extra'}`;
     return `<div class="item row between"><p><b>Stock count: ${esc(it.name)}</b><br><span class="small">${say(r.ds, 'sheets')}, ${say(r.db, 'boxes')}</span></p>${d.closed || !owner() ? '' : tools2('count', id, 'stock count of ' + it.name)}</div>`;
   }).join('');
@@ -200,7 +214,7 @@ function viewEntry() {
 }
 /* What to look at once more before a day is closed. None of these stops it. */
 function closeWarnings() {
-  const d = day(ui.day), run = allOrders().filter(x => Calc.runningOn(x.t, ui.day) && !d.e?.[x.o.id] && status(x) === PROGRESS), x = raddiSplit(ui.day, ui.day), W = [], early = days().filter(q => !q.closed && q.date < ui.day && (live(q.e).length || live(q.x).length)).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  const d = day(ui.day), run = allOrders().filter(x => Calc.runningOn(x.t, ui.day) && !filled(d.e?.[x.o.id]) && status(x) === PROGRESS), x = raddiSplit(ui.day, ui.day), W = [], early = days().filter(q => !q.closed && q.date < ui.day && (live(q.e).length || live(q.x).length)).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
   if (run.length) W.push([`${plural(run.length, 'order')} in progress ${run.length === 1 ? 'has' : 'have'} no entry this day. Was there no work on ${run.length === 1 ? 'it' : 'them'}?`, `${run.length} चालू ऑर्डर की एंट्री नहीं है। क्या उन पर काम नहीं हुआ?`]);
   if (x.low) W.push([`Raddi is ${kg(x.sum)}, but spoiled sheets weigh ${kg(x.sheets)}. Check both.`, `रद्दी ${nf(x.sum, 1)} किलो है, पर खराब शीट ${nf(x.sheets, 1)} किलो की हैं। दोनों देखें।`]);
   if (early) W.push([`${nice(early.date)} is not closed yet.`, `${hiDate(early.date)} अभी बंद नहीं हुआ है।`]);
@@ -218,6 +232,12 @@ const ticked = (d, id) => (ui.ticks?.date === d && ui.ticks.on.has(id) ? ui.tick
 const unsaved = d => (ui.ticks?.date === d ? [...ui.ticks.on].filter(([id, v]) => v !== planned(d, id)) : []);
 const mayPlan = d => owner() || d >= workday();
 const sheetList = d => allOrders().map(x => ({ ...x, q: Calc.toMakeOn(x.t, d) })).map(x => { const v = ticked(d, x.o.id); return { ...x, run: typeof v === 'number' ? Math.min(v, x.q) : x.q }; }).filter(x => ticked(d, x.o.id) || (Calc.runningOn(x.t, d) && x.q > 0)).sort((a, b) => pname(a.it.party).localeCompare(pname(b.it.party)) || a.it.name.localeCompare(b.it.name, 'en', { numeric: true }) || byStart(a, b));
+/* Old stock used here is saved in the entry of today, so the boxes to make go down on the sheet of today and later. */
+function oldOnSheet(x, d) {
+  const t = workday(), k = d >= t && x.q > 0 && oldFor(x.o.date > t ? { ...x, o: { ...x.o, date: t } } : x, t); if (!k) return '';
+  const later = x.o.date > t ? bi(`You can use them from ${nice(x.o.date)}.`, `${hiDate(x.o.date)} से ले सकते हैं।`) : owner() && day(t).closed ? 'Today is closed. Reopen it to use them.' : '';
+  return `<div class="oldline"><p>${bi(`<b>${oldWords(k.s, k.b)}</b> available`, `${stockHi(k.s, k.b)} रखे हैं`)}${later ? `<br>${later}` : ''}</p>${later ? '' : `<button data-do="oldtoday" data-id="${esc(x.o.id)}">${USE()}</button>`}</div>`;
+}
 // The order of the three box sizes on the paper. Change it here only.
 const BOX = [['Width', 'चौड़ाई', 'bw'], ['Length', 'लंबाई', 'bl'], ['Height', 'ऊंचाई', 'bh']];
 // The headings that are split into big cells: [heading, its cells, the values of one item]
@@ -225,12 +245,12 @@ const sizes = (...keys) => it => keys.map(k => (it[k] ? dim(it[k]) : '–'));
 const SPLIT = { 'Box Dimension': [BOX, sizes(...BOX.map(x => x[2]))], 'Sheet Dimension': [[['Width', 'चौड़ाई'], ['Length', 'लंबाई']], sizes('w', 'l')], 'Paper GSM': [[['Top', 'ऊपर'], ['Middle', 'बीच'], ['Bottom', 'नीचे']], it => Calc.layers(it).map(g => g ?? '–')] };
 function viewSheet() {
   if (!S.orders.size) return owner() ? viewEntry() : waitCard();
-  const d = ui.plan, L = sheetList(d), on = L.filter(x => ticked(d, x.o.id)), may = mayPlan(d), dirty = unsaved(d).length, full = new Date(d + 'T12:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const d = ui.plan, L = sheetList(d), on = L.filter(x => ticked(d, x.o.id) && x.run > 0), may = mayPlan(d), dirty = unsaved(d).length, full = new Date(d + 'T12:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const did = x => { const r = x.t.rows.find(y => y.date === d); return r && (r.made || r.boxes) ? `<span class="small">Made this day: ${plural(r.made, 'sheet')}, ${plural(r.boxes, 'box')}</span>` : ''; };
   const H = [['Party', 'पार्टी'], ['Item', 'आइटम'], ['Box Dimension', 'बॉक्स साइज़'], ['Sheet Dimension', 'शीट साइज़'], ['Paper GSM', 'कागज़ का GSM'], ['Total Order', 'कुल ऑर्डर', 'boxes'], ['Required Quantity', 'बनाने के बॉक्स', 'boxes to make'], ['Production', 'बॉक्स बने', 'boxes'], ['Start Time', 'शुरू'], ['End Time', 'खत्म'], ['Actual Weight', 'शीट का वज़न', '1 sheet, g']].map(([en, hi, sub]) => [`${en}<br><span lang="hi">${hi}</span>${sub ? `<br><i>${sub}</i>` : ''}`, SPLIT[en]?.[0].length]);
   return `<div class="noprint"><div class="row between daybar"><div class="row"><button data-do="planprev" aria-label="Day before">‹</button><label class="small">Date / तारीख<input type="date" id="plan" value="${d}"></label><button data-do="plannext" aria-label="Day after">›</button></div></div>
       <section style="margin-top:16px"><h2>Orders to run, ${nice(d)}</h2><p class="sub">${may ? bi('Tick the orders for this day, then print.', 'इस दिन के ऑर्डर चुनें, फिर प्रिंट करें।') : bi('This day is over. The list cannot be changed.', 'यह दिन बीत गया। सूची नहीं बदल सकते।')}</p>
-      <div class="list wide">${(may ? L : on).map(x => `<div class="pick"><label><input type="checkbox" data-tick="${esc(x.o.id)}" ${ticked(d, x.o.id) ? 'checked' : ''} ${may ? '' : 'disabled'}><span><b>${esc(x.it.name)}</b><span class="small">${esc(pname(x.it.party))}. ${dueText(x)}</span>${did(x)}</span></label>${may && ticked(d, x.o.id) && x.q ? `<div class="todo"><label for="q-${esc(x.o.id)}">${bi('Boxes for this day', 'इस दिन के बॉक्स')}</label><input id="q-${esc(x.o.id)}" data-q="${esc(x.o.id)}" data-max="${x.q}" type="text" inputmode="numeric" autocomplete="off" value="${x.run}"><span>of ${nf(x.q)} left</span></div>` : `<b>${nf(x.run)}<span>${x.run < x.q ? `of ${nf(x.q)} left` : 'boxes left'}</span></b>`}<p class="e" role="alert"></p></div>`).join('') || `<p class="sub">${may ? 'No orders to make on this day.' : 'No list was saved for this day.'}</p>`}</div>
+      <div class="list wide">${(may ? L : on).map(x => `<div class="pick"><label><input type="checkbox" data-tick="${esc(x.o.id)}" ${ticked(d, x.o.id) ? 'checked' : ''} ${may ? '' : 'disabled'}><span><b>${esc(x.it.name)}</b><span class="small">${esc(pname(x.it.party))}. ${dueText(x)}</span>${did(x)}</span></label>${may && ticked(d, x.o.id) && x.q ? `<div class="todo"><label for="q-${esc(x.o.id)}">${bi('Boxes for this day', 'इस दिन के बॉक्स')}</label><input id="q-${esc(x.o.id)}" data-q="${esc(x.o.id)}" data-max="${x.q}" type="text" inputmode="numeric" autocomplete="off" value="${x.run}"><span>of ${nf(x.q)} left</span></div>` : `<b>${nf(x.run)}<span>${x.run < x.q ? `of ${nf(x.q)} left` : 'boxes left'}</span></b>`}<p class="e" role="alert"></p>${may && ticked(d, x.o.id) ? oldOnSheet(x, d) : ''}</div>`).join('') || `<p class="sub">${may ? 'No orders to make on this day.' : 'No list was saved for this day.'}</p>`}</div>
       <div class="row" style="margin-top:16px"><button class="main" data-do="printsheet" ${on.length ? '' : 'disabled'}>${dirty ? bi('Save and print', 'सेव और प्रिंट') : bi('Print', 'प्रिंट')}</button>${may ? `<button data-do="saveplan" ${dirty ? '' : 'disabled'}>${dirty ? bi('Save list', 'सूची सेव करें') : on.length ? 'List saved' : 'Save list'}</button>` : ''}</div></section></div>
     ${on.length ? `<section id="paper"><h2>${bi('Production sheet', 'उत्पादन शीट')}</h2><p class="day">${full} / <span lang="hi">${new Date(d + 'T12:00').toLocaleDateString('hi-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span></p><p>${bi('Sizes are inch.sut', 'साइज़ inch.sut में')}.</p><div class="scroll"><table><thead><tr>${H.map(([h, box], i, L) => box ? `<th scope="colgroup" colspan="${box}" class="mid first">${h}</th>` : `<th scope="col" rowspan="2" class="${i && L[i - 1][1] ? 'first' : ''}">${h}</th>`).join('')}</tr><tr>${Object.values(SPLIT).flatMap(([c]) => c.map(([en, hi], i) => `<th scope="col" class="mid ${i ? '' : 'first'}">${en}<br><span lang="hi">${hi}</span></th>`)).join('')}</tr></thead><tbody>${on.map(x => `<tr><td>${esc(pname(x.it.party))}</td><td>${esc(x.it.name)}</td>${Object.values(SPLIT).flatMap(([, f]) => f(x.it).map((v, i) => `<td class="dim ${i ? '' : 'first'}">${esc(v)}</td>`)).join('')}<td class="q2 first">${nf(x.o.qty)}</td><td class="q">${nf(x.run)}</td>${'<td class="blank"></td>'.repeat(4)}</tr>`).join('')}<tr class="sum"><td colspan="11">${bi('Total required', 'कुल बनाने के बॉक्स')}</td><td class="q">${nf(on.reduce((a, x) => a + x.run, 0))}</td><td colspan="4"></td></tr></tbody></table></div></section>` : ''}`;
 }
@@ -275,7 +295,8 @@ function orderPage(x) {
     <div class="row between"><div><h2>${esc(it.name)}: order of ${nf(o.qty)} boxes</h2><p class="sub">${esc(pname(it.party))}. ${soon(x) ? 'Starts' : 'Registered'} ${nice(o.date)}. ${dueText(x)}</p></div>${pill(x)}</div>
     <div class="zone" style="margin-top:14px">${nums([['Boxes made', nf(t.boxes)], ...(t.fb ? [['Boxes from old stock', nf(t.fb)]] : []), ['Boxes sent', nf(t.out)], ...(x.done ? [] : [['Boxes to make', nf(x.need.toMake)], ['Boxes ready to send', nf(x.need.ready)], ['Sheets ready', nf(t.s)], ['Sheets to make', nf(x.need.short)]]), ['Time worked', time.length ? hm(T.mins) : '–']])}
       <p style="margin-top:10px">${first ? `Started ${nice(first.date)}${first.t1 ? ', ' + clock(first.t1) : ''}. ${x.done ? `Finished ${nice(x.done)}${lastR.t2 && lastR.date === x.done ? ', ' + clock(lastR.t2) : ''}.` : `Last entry ${nice(lastR.date)}.`} Worked on ${plural(W.length, 'day')}.` : 'Not started yet.'}</p></div>
-    ${takes.length || (owner() && isOpen(x) && (old.s || old.b)) ? `<section class="zone" id="old-stock"><div class="row between"><div><h2>Old stock / पुराना स्टॉक</h2><p class="small">${old.s || old.b ? `${stockWords(old.s, old.b)} of this item can be added.` : 'Nothing more is left to add.'}</p></div>${owner() && !x.done && (old.s || old.b) ? `<button class="main" data-do="oldstock" data-id="${esc(o.id)}">Add old stock</button>` : ''}</div>
+    ${takes.length || t.fs || t.fb || (isOpen(x) && (old.s || old.b)) ? `<section class="zone" id="old-stock"><div class="row between"><div><h2>Old stock / पुराना स्टॉक</h2><p class="small">${old.s || old.b ? `${stockWords(old.s, old.b)} of this item ${old.s + old.b === 1 ? 'is' : 'are'} free. Use old stock in Daily entry.` : 'Nothing more is left.'}</p></div>${isOpen(x) && (old.s || old.b) ? `<button data-do="goday" data-day="${workday()}">${bi('Open Daily entry', 'एंट्री खोलें')}</button>` : ''}</div>
+      ${days().filter(d => d.e?.[o.id]?.ob || d.e?.[o.id]?.os).sort((a, b) => (a.date < b.date ? -1 : 1)).map(d => `<div class="row between"><span>${nice(d.date)}: ${stockWords(d.e[o.id].os, d.e[o.id].ob)} used</span>${dayLink(d.date)}</div>`).join('')}
       ${takes.map(k => `<div class="row between"><span>${nice(k.date)}: ${stockWords(k.s, k.b)} added</span>${owner() && !x.done ? `<button class="bad" data-do="erase" data-kind="oldstock" data-id="${esc(o.id)}|${esc(k.id)}">Remove</button>` : ''}</div>`).join('')}</section>` : ''}
     <section><h2>Ledger</h2>${R.length ? `<div class="list wide days-small"><div class="item"><h3>${nice(o.date)}: order registered</h3><p>${nf(o.qty)} boxes to make and send. Sheets and boxes open at 0.</p></div>${R.map(r => `<div class="item"><h3>${nice(r.date)}</h3>${flow(at(x, r.date))}${facts(r)}${dayLink(r.date)}</div>`).join('')}</div>
       <div class="scroll days-big"><table class="book"><thead><tr><th></th><th colspan="4">Sheets</th><th colspan="4">Boxes</th><th colspan="2">Order balance</th><th></th></tr><tr>${['Date', 'Opening', 'Made', 'Spoiled', 'Closing', 'Opening', 'Made', 'Sent', 'Closing', 'To make', 'To send', 'Spoiled (g)'].map(y => `<th scope="col">${y}</th>`).join('')}</tr></thead>
@@ -287,7 +308,7 @@ function orderPage(x) {
 }
 
 /* ---------- requests to the owner: what was asked, by whom, old number to new number ---------- */
-const LABEL = { made: 'Sheets made', wt: 'Weight of one sheet (g)', boxes: 'Boxes made', bad: 'Spoiled sheets', out: 'Boxes sent', t1: 'Start', t2: 'Finish', cat: 'Category', amt: 'Amount (₹)', note: 'Note', raddi: 'Raddi (kg)' };
+const LABEL = { ob: 'Old boxes used', os: 'Old sheets used', made: 'Sheets made', wt: 'Weight of one sheet (g)', boxes: 'Boxes made', bad: 'Spoiled sheets', out: 'Boxes sent', t1: 'Start', t2: 'Finish', cat: 'Category', amt: 'Amount (₹)', note: 'Note', raddi: 'Raddi (kg)' };
 const say = (k, v) => v === null || v === undefined || v === '' ? 'blank' : k === 't1' || k === 't2' ? clock(v) : typeof v === 'number' ? nf(v, Number.isInteger(v) ? 0 : 1) : esc(v);
 /* The same register with one part of a day changed */
 const daysWith = (date, patch) => { const was = day(date); return [...days().filter(d => d.date !== date), { ...merge(was, patch), date }]; };
@@ -370,7 +391,7 @@ function stockItems(F) {
   const stock = F.filter(f => !f.it.off || f.led.s || f.led.b);
   return stock.length ? table(['Item', 'Sheets in stock', 'Boxes in stock', 'Running orders', 'Boxes to send', 'Sheets to make'],
     stock.map(f => [nameCell(f.it), nf(f.led.s) + freeNote(f.led.free.s), nf(f.led.b) + freeNote(f.led.free.b), nf(f.need.n), nf(f.need.pending), [nf(f.need.short), f.need.short ? 'need' : '']])) + `
-    <p class="small">Sheets to make = boxes to make less sheets ready in each order. Old stock is left over from finished orders, or opening stock. It is counted for an order only after you add it to that order.</p>` : '<p class="sub">No items yet.</p>';
+    <p class="small">Sheets to make = boxes to make less sheets ready in each order. Old stock is left over from finished orders, or opening stock. It is counted for an order only after it is used for that order in Daily entry.</p>` : '<p class="sub">No items yet.</p>';
 }
 function stockNow(list, factory) {
   const F = figures(list), add = R => R.reduce((t, f) => ({ s: t.s + f.led.s, kg: t.kg + f.led.s * (f.led.wt ?? f.led.calc) / 1000, b: t.b + f.led.b, send: t.send + f.need.pending, short: t.short + f.need.short }), { s: 0, kg: 0, b: 0, send: 0, short: 0 });
@@ -470,7 +491,7 @@ function changeLines({ op, col, id, data, was, name, item }) {
   if (col === 'plans') return Object.entries(now?.o || {}).filter(([i, x]) => (x || false) !== (was?.o?.[i] || false)).map(([i, x]) => { const w = was?.o?.[i], q = y => typeof y === 'number' ? plural(y, 'box') : 'all boxes left'; return `Production sheet of ${nice(id)}: ${it(S.orders.get(i)?.item)} ${!x ? 'removed' : !w ? `added, ${q(x)}` : `${q(w)} to ${q(x)}`}`; });
   if (col !== 'days') return [];
   const D = nice(id), each = (k, what, F) => Object.keys({ ...(gone ? was?.[k] : now[k]) }).flatMap(i => one(`${D}, ${what(i, was?.[k]?.[i] || now?.[k]?.[i])}`, F, was?.[k]?.[i] || null, now?.[k]?.[i] || null));
-  return [...each('e', i => it(S.orders.get(i)?.item), [['made', 'sheets made'], ['wt', 'weight'], ['used', 'sheets used'], ['boxes', 'boxes made'], ['bad', 'spoiled sheets'], ['wip', 'in process'], ['out', 'boxes sent'], ['t1', 'start'], ['t2', 'finish']]),
+  return [...each('e', i => it(S.orders.get(i)?.item), [['made', 'sheets made'], ['wt', 'weight'], ['used', 'sheets used'], ['boxes', 'boxes made'], ['bad', 'spoiled sheets'], ['wip', 'in process'], ['out', 'boxes sent'], ['ob', 'old boxes used'], ['os', 'old sheets used'], ['t1', 'start'], ['t2', 'finish']]),
     ...each('x', (i, x) => `expense ${x?.cat || ''}`, [['cat', 'category'], ['amt', '₹'], ['note', 'note']]), ...each('c', i => `stock count of ${it(i)}`, [['s', 'sheets'], ['b', 'boxes']]),
     ...(now && 'raddi' in now && (was?.raddi ?? null) !== now.raddi ? [`${D}, raddi: ${v(was?.raddi)} to ${v(now.raddi)} kg`] : []), ...(now && 'closed' in now && !was?.closed !== !now.closed ? [`${D}: day ${now.closed ? 'closed' : 'reopened'}`] : [])];
 }
@@ -520,7 +541,6 @@ function fail(list) {
 const actions = (save, del) => `<div class="act">${del ? `<button type="button" class="bad" data-do="del">${del}</button>` : ''}<button type="button" data-do="cancel">Cancel</button><button class="main" id="save">${save}</button></div>`;
 
 /* ---------- the three small daily forms: sheets made, boxes made, boxes sent. Each saves on its own ---------- */
-const stockDay = x => workday() < x.o.date ? x.o.date : workday(); /* the day on which old stock is added to an order */
 const tidy = e => ({ ...e, m: e.m.replace(/\d{4}-\d\d-\d\d/g, nice), hi: e.hi?.replace(/\d{4}-\d\d-\d\d/g, hiDate) });
 const whyBox = () => direct(ui.day) ? '' : `<p class="note">${bi('This goes to the owner for approval.', 'यह मंज़ूरी के लिए मालिक के पास जाएगा।')}</p>${field('why', 'Reason, if needed', 'कारण', '', '', { text: 1 })}`;
 const saver = en => actions(direct(ui.day) ? `${en} / सेव करें` : 'Send for approval / मंज़ूरी के लिए भेजें');
@@ -529,21 +549,34 @@ function ask2(st, key, warns) {
   if (!warns.length || st.ok === key) return false;
   $('#warn').innerHTML = warns.map(both).join('') + `<p><b>${bi('If this is right, press the button again.', 'सही है तो बटन फिर दबाएं।')}</b></p>`; st.ok = key; $('#save').textContent = direct(ui.day) || !Calc.PARTS[dlg?.kind] ? 'Save anyway / फिर भी सेव करें' : 'Send anyway / फिर भी भेजें'; $('#warn').scrollIntoView({ block: 'nearest' }); return true;
 }
+const f0 = o => Object.keys(o).length > 0;
+/* What an entry was before this change. The last ten are kept. */
+const hist = old => ({ h: [...(old.h || []).slice(-9), { at: new Date().toISOString(), ...Object.fromEntries([...Calc.FIELDS, 'ob', 'os', 'used', 'wip', 't1', 't2'].filter(f => old[f] != null && old[f] !== '').map(f => [f, old[f]])) }] });
 function part(kind, fields) {
   const K = kind === 'made' ? ['made', 'wt', 't1', 't2'] : Calc.PARTS[kind], read = () => Object.fromEntries(K.map(f => [f, f[0] === 't' ? raw(f).slice(0, 5) : num(f)])), full = (a, v) => ({ ...(day(ui.day).e?.[a.id] || {}), ...v });
   return { draft: 1, read,
     html: a => { const x = findOrder(a.id), s = at(x, ui.day), has = kind === 'made' ? [['Boxes to make', nf(Math.max(0, x.need.toMake))], ['Sheets ready', nf(x.t.s)], ['Sheets to make', nf(x.need.short)]] : kind === 'boxes' ? [['Boxes to make', nf(Math.max(0, x.need.toMake))], ['Sheets ready', nf(s.s1)]] : [['Boxes ready', nf(s.b1)], ['Boxes to send', nf(Math.max(0, s.p1))]];
-      return `<h2 id="dt">${PART[kind][0]} / <span lang="hi">${PART[kind][1]}</span></h2><p class="sub"><b>${esc(x.it.name)}</b>, ${esc(pname(x.it.party))}, order of ${nf(x.o.qty)} boxes. ${nice(ui.day)}.</p><div class="zone tight">${nums(has)}</div>${fields(a)}<div id="live"></div>${whyBox()}<div id="warn" role="alert"></div>${saver('Save')}`; },
+      return `<h2 id="dt">${PART[kind][0]} / <span lang="hi">${PART[kind][1]}</span></h2><p class="sub"><b>${esc(x.it.name)}</b>, ${esc(pname(x.it.party))}, order of ${nf(x.o.qty)} boxes. ${nice(ui.day)}.</p><div class="zone tight">${nums(has)}</div>${kind === 'made' && oldFor(x, ui.day) ? `<div style="margin-top:12px">${oldLine(x, ui.day)}</div>` : ''}${fields(a)}<div id="live"></div>${whyBox()}<div id="warn" role="alert"></div>${saver('Save')}`; },
     live: a => { const v = read(), ok = Object.fromEntries(Object.entries(v).map(([k, y]) => [k, typeof y === 'string' || (Number.isFinite(y) && y >= 0) ? y : null])), x = findOrder(a.id), s = findIn(Calc.book(x.it, orders(), daysWith(ui.day, { e: { [a.id]: ok }, c: null })), x, ui.day), r = s.r, sum = L => L.filter(([n], i) => !i || n).map(([n, w], i) => `${i ? (n < 0 ? ' − ' : ' + ') : ''}${nf(Math.abs(n))} ${w}`).join('');
       const eq = (b, t, w) => `<p>${b} = <b class="${t < 0 ? 'warnline' : ''}">${t < 0 ? '−' : ''}${nf(Math.abs(t))} ${w}</b></p>`;
       if (kind === 'sent') return eq(sum([[s.b0, 'boxes ready'], [r.boxes, 'made'], [r.fb, 'old stock'], [-r.out, 'sent']]), r.b0 + r.boxes + r.fb - r.out, 'boxes left');
       return eq(sum([[s.s0, 'sheets ready'], [r.made, 'made'], [r.fs, 'old stock'], [-r.boxes, 'boxes'], [-r.waste, 'spoiled']]), r.s0 + r.made + r.fs - r.cons, 'sheets for tomorrow') + (kind === 'boxes' && r.waste > 0 ? `<p class="small">The spoiled sheets weigh ${grams(r.scrapKg * 1000)}.</p>` : '') + (kind === 'made' && r.mins ? `<p class="small">Time worked: ${hm(r.mins)}</p>` : ''); },
-    save: (a, st) => { const x = findOrder(a.id), v = read(), c = Calc.check(x.it, orders(), days(), ui.day, a.id, full(a, v), limits(), kind, id => { const o = S.orders.get(id); return o ? S.items.get(o.item)?.name || '' : ''; }), first = K[0];
+    save: (a, st) => { const x = findOrder(a.id), typed = read(), key = JSON.stringify(typed), use = st.old?.key === key ? st.old.add : {}, v = { ...typed, ...use }, first = K[0];
+      const test = v => Calc.check(x.it, orders(), days(), ui.day, a.id, full(a, v), limits(), kind, id => { const o = S.orders.get(id); return o ? S.items.get(o.item)?.name || '' : ''; }), c = test(v), past = ui.day < workday() ? [{ m: `This entry is for ${nice(ui.day)}, not for today.`, hi: `यह एंट्री ${hiDate(ui.day)} की है, आज की नहीं।` }] : [];
+      /* Not enough boxes to send, or sheets to make boxes from: offer old stock. One press then saves both, on the same date. */
+      const [f, q, w, hw] = kind === 'sent' ? ['ob', 'b', 'boxes', 'बॉक्स'] : kind === 'boxes' ? ['os', 's', 'sheets', 'शीट'] : [], need = f ? c.short[q] : 0, more = need > 0 && !use[f] && ui.day <= today() ? Calc.oldStock(x.bk, ui.day)[q] : 0;
+      if (more > 0) {
+        const all = kind === 'sent' ? c.row.out : c.row.cons, have = [`Only ${nf(all - need)} ${w} are ready. ${nf(more)} old ${w} are available.`, `सिर्फ ${nf(all - need)} ${hw} तैयार ${kind === 'sent' ? 'हैं' : 'है'}। पुराने स्टॉक में ${nf(more)} ${hw} हैं।`], add = { [f]: (full(a, {})[f] || 0) + need }, c2 = test({ ...typed, ...add });
+        if (more < need) { fail([{ f: first, m: have[0], hi: have[1] }]); $('#warn').innerHTML = ''; st.ok = ''; return; }
+        if (!c2.errors.length) { fail([]); st.offer = { key, add, ok: JSON.stringify({ ...typed, ...add }) }; st.ok = 'offer';
+          $('#warn').innerHTML = [{ m: have[0], hi: have[1] }, ...past, ...c2.warns.map(tidy)].map(both).join('') + `<div class="offer"><button type="button" class="main" data-do="useold">${bi(`Use ${nf(need)} from old stock`, `पुराने स्टॉक से ${nf(need)} लें`)}</button><button type="button" data-do="${kind === 'sent' ? 'boxes' : 'made'}" data-id="${esc(a.id)}">${kind === 'sent' ? bi('I forgot to enter boxes made', 'बॉक्स बने भरना भूल गए') : bi('I forgot to enter sheets made', 'शीट बनी भरना भूल गए')}</button></div>`;
+          $('#warn').scrollIntoView({ block: 'nearest' }); return; }
+      }
       if (ui.day > today()) c.errors.push({ f: first, m: 'This date is in the future.', hi: 'यह तारीख अभी आई नहीं है।' });
       if (fail(c.errors.map(tidy))) { $('#warn').innerHTML = ''; st.ok = ''; return; }
-      const old = day(ui.day).e?.[a.id]; if (old && K.every(f => (old[f] ?? (f[0] === 't' ? '' : null)) === v[f])) return Promise.resolve();
-      const W = [...(ui.day < workday() ? [{ m: `This entry is for ${nice(ui.day)}, not for today.`, hi: `यह एंट्री ${hiDate(ui.day)} की है, आज की नहीं।` }] : []), ...c.warns.map(tidy)]; if (ask2(st, JSON.stringify(v), W)) return;
-      const h = old && K.some(f => old[f] != null && old[f] !== '') ? { h: [...(old.h || []).slice(-9), { at: new Date().toISOString(), ...Object.fromEntries([...Calc.FIELDS, 'used', 'wip', 't1', 't2'].filter(f => old[f] != null && old[f] !== '').map(f => [f, old[f]])) }] } : {};
+      const old = day(ui.day).e?.[a.id]; if (old && !f0(use) && K.every(f => (old[f] ?? (f[0] === 't' ? '' : null)) === v[f])) return Promise.resolve();
+      const W = [...past, ...c.warns.map(tidy)]; if (ask2(st, JSON.stringify(v), W)) return;
+      const h = old && K.some(f => old[f] != null && old[f] !== '') ? hist(old) : {};
       return send(ui.day, { e: { [a.id]: direct(ui.day) ? { ...v, ...h } : v } }, raw('why')); } };
 }
 
@@ -570,24 +603,31 @@ const FORMS = {
   order: { html: a => { const o = S.orders.get(a.id) || { item: a.item, date: route() === 'entry' ? ui.day : today() }, list = parties().map(p => { const L = items(p.id); return L.length ? `<optgroup label="${esc(p.name)}">${L.map(i => opt(i.id, i.name, o.item)).join('')}</optgroup>` : ''; }).join(''), used = a.id && findOrder(a.id)?.t.rows.length;
       return `<h2 id="dt">${a.id ? 'Change order' : 'Register an order'}</h2>${a.id ? `<p class="sub">${esc(S.items.get(o.item)?.name)}, ${esc(pname(S.items.get(o.item)?.party))}</p>` : field('item', 'Item', 'आइटम', '', '', { opts: '<option value="">Choose an item</option>' + list })}${field('qty', 'Boxes ordered', 'ज़रूरी बॉक्स', o.qty)}${field('date', 'Order date', 'तारीख', o.date, 'For an upcoming order, choose the day work should start.', { type: 'date', later: 1 })}${field('due', 'Expected delivery date', 'डिलीवरी की तारीख', o.due, 'Leave blank if you do not know it yet. It will show as "No date".', { type: 'date', later: 1 })}<div id="live"></div>${actions(a.id ? 'Save order' : 'Register order', a.id && !used ? 'Delete' : '')}`; },
     live: a => { const id = S.orders.get(a.id)?.item || raw('item'), it = S.items.get(id), qty = num('qty'); if (!it || !(qty > 0)) return '<p class="small">Choose the item and quantity to see the sheets needed.</p>'; const w = Calc.sheetWeight(it), f = bookOf(it).free;
-      return nums([['Sheets needed', nf(qty)], ['Paper needed', kg(qty * w / 1000)]]) + `<p class="small" style="margin-top:8px">Sheet ${dim(it.w)} × ${dim(it.l)} ${UNIT}, ${nf(w, 1)} g.</p>${raw('date') > today() ? `<p style="margin-top:6px"><b>This is an upcoming order.</b> It is not counted in boxes to make until ${nice(raw('date'))}. On that day it moves to Pending by itself.</p>` : ''}${!a.id && (f.s || f.b) ? `<p style="margin-top:6px"><b>Old stock of this item: ${stockWords(f.s, f.b)}.</b> ${raw('date') > today() ? 'You can add it to this order when it starts.' : 'You can add it to this order after you register it.'}</p>` : ''}`; },
+      return nums([['Sheets needed', nf(qty)], ['Paper needed', kg(qty * w / 1000)]]) + `<p class="small" style="margin-top:8px">Sheet ${dim(it.w)} × ${dim(it.l)} ${UNIT}, ${nf(w, 1)} g.</p>${raw('date') > today() ? `<p style="margin-top:6px"><b>This is an upcoming order.</b> It is not counted in boxes to make until ${nice(raw('date'))}. On that day it moves to Pending by itself.</p>` : ''}${!a.id && (f.s || f.b) ? `<p style="margin-top:6px"><b>Old stock of this item: ${stockWords(f.s, f.b)}.</b> ${raw('date') > today() ? 'You can use it in Daily entry when the order starts.' : 'You can use it in Daily entry after you register the order.'}</p>` : ''}`; },
     save: a => { const old = S.orders.get(a.id), item = old?.item || raw('item'), qty = num('qty'), date = raw('date'), due = raw('due') || null, E = [], first = a.id && findOrder(a.id)?.t.rows[0]?.date, id = a.id || uid();
       if (!S.items.has(item)) E.push({ f: 'item', m: 'Choose an item.' }); if (!(Number.isInteger(qty) && qty > 0)) E.push({ f: 'qty', m: 'Enter the number of boxes.' }); if (!date) E.push({ f: 'date', m: 'Choose a date.' }); else if (first && date > first) E.push({ f: 'date', m: `Work started on ${nice(first)}. Choose that day or earlier.` });
       if (due && date && due < date) E.push({ f: 'due', m: 'Delivery cannot be before the order date.' });
       if (!E.length && a.id && qty !== old.qty) { const p = broken(S.items.get(item), days(), orders().map(o => o.id === a.id ? { ...o, qty } : o)); if (p) E.push({ f: 'qty', m: `This does not fit the entry of ${nice(p.date)}.` }); }
       if (fail(E)) return; a.made = a.id ? '' : id; return put('orders', id, { item, qty, date, due }); },
-    after: a => { const x = a.made && findOrder(a.made), k = x && Calc.oldStock(x.bk, stockDay(x)); if (x && !soon(x) && (k.s || k.b)) openForm('oldstock', { id: a.made }); },
     del: a => drop('orders', a.id) },
   due: { html: a => { const x = findOrder(a.id); return `<h2 id="dt">Delivery date</h2><p class="sub">${esc(x.it.name)}, order of ${nf(x.o.qty)} boxes</p>${field('due', 'Expected delivery date', 'डिलीवरी की तारीख', x.o.due, '', { type: 'date', later: 1 })}${actions('Save date')}`; },
     save: a => { const due = raw('due'), o = S.orders.get(a.id); if (fail(!due ? [{ f: 'due', m: 'Choose a date.' }] : due < o.date ? [{ f: 'due', m: 'Delivery cannot be before the order date.' }] : [])) return; return put('orders', a.id, { due }); } },
-  oldstock: { html: a => { const x = findOrder(a.id), k = Calc.oldStock(x.bk, stockDay(x)); return `<h2 id="dt">Add old stock</h2><p class="sub">${esc(x.it.name)}, order of ${nf(x.o.qty)} boxes. ${stockWords(k.s, k.b)} of old stock can be added.</p>
-      <div class="g2">${field('ob', `Boxes, up to ${nf(k.b)}`, 'पुराने बॉक्स')}${field('os', `Sheets, up to ${nf(k.s)}`, 'पुरानी शीट')}</div><div id="live"></div><div id="warn" role="alert"></div>${actions('Add to this order')}`; },
-    live: a => { const x = findOrder(a.id), b = num('ob') || 0, s = num('os') || 0; return nums([['Boxes to make', nf(Math.max(0, x.need.toMake - b))], ['Boxes ready to send', nf(Math.min(x.need.pending, x.t.b + b))], ['Sheets ready', nf(x.t.s + s)]]) + '<p class="small" style="margin-top:6px">After adding this stock.</p>'; },
-    save: (a, st) => { const x = findOrder(a.id), date = stockDay(x), k = Calc.oldStock(x.bk, date), b = num('ob') ?? 0, s = num('os') ?? 0, E = [], bad = (f, v, m, w, hw) => { if (!Number.isInteger(v) || v < 0) E.push({ f, m: 'Enter a whole number.' }); else if (v > m) E.push({ f, m: `Only ${nf(m)} ${w} of old stock are available.`, hi: `पुराने स्टॉक में सिर्फ ${nf(m)} ${hw} हैं।` }); };
-      bad('ob', b, k.b, 'boxes', 'बॉक्स'); bad('os', s, k.s, 'sheets', 'शीट'); if (!E.length && !b && !s) E.push({ f: 'ob', m: 'Enter boxes or sheets.' });
-      const take = { [uid()]: { date, s, b } }; if (!E.length) { const p = broken(x.it, days(), orders().map(o => o.id === a.id ? merge(o, { take }) : o)); if (p) E.push({ f: b ? 'ob' : 'os', m: `This does not fit the entry of ${nice(p.date)}.` }); }
-      if (fail(E)) return; if (b > x.need.toMake && ask2(st, b + '|' + s, [{ m: `Only ${nf(x.need.toMake)} boxes are left to make. You are adding ${nf(b)}.`, hi: `सिर्फ ${nf(x.need.toMake)} बॉक्स बनाने बाकी हैं। आप ${nf(b)} जोड़ रहे हैं।` }])) return;
-      return put('orders', a.id, { take }); },
+  /* Old stock used for an order on the day that is open. It is part of the day's entry. */
+  old: { draft: 1,
+    html: a => { const x = findOrder(a.id), v = day(ui.day).e?.[a.id] || {}, k = Calc.oldStock(x.bk, ui.day), mb = k.b + (v.ob || 0), ms = k.s + (v.os || 0), isNew = !v.ob && !v.os, b = isNew ? Math.min(mb, x.need.toMake) : v.ob, s = isNew ? Math.min(ms, Math.max(0, x.need.short - b)) : v.os;
+      return `<h2 id="dt">Old stock / <span lang="hi">पुराना स्टॉक</span></h2><p class="sub"><b>${esc(x.it.name)}</b>, ${esc(pname(x.it.party))}, order of ${nf(x.o.qty)} boxes. ${nice(ui.day)}.</p><div class="zone tight">${nums([['Old boxes', nf(mb)], ['Old sheets', nf(ms)], ['Boxes to make', nf(x.need.toMake + (v.ob || 0))]])}</div>
+      <div class="g2">${mb ? field('ob', 'Old boxes to use', 'पुराने बॉक्स', b) : ''}${ms ? field('os', 'Old sheets to use', 'पुरानी शीट', s) : ''}</div><div id="live"></div>${whyBox()}<div id="warn" role="alert"></div>${saver('Use old stock')}`; },
+    live: a => { const x = findOrder(a.id), v = day(ui.day).e?.[a.id] || {}, b = num('ob') || 0; return `<p>${bi(`Boxes to make after this: <b>${nf(Math.max(0, x.need.toMake + (v.ob || 0) - b))}</b>`, 'इसके बाद बनाने के बॉक्स')}</p>`; },
+    save: (a, st) => { const x = findOrder(a.id), was = day(ui.day).e?.[a.id], v = was || {}, k = Calc.oldStock(x.bk, ui.day), F = ['ob', 'os'].filter(f => $('#f-' + f)), n = Object.fromEntries(F.map(f => [f, num(f) ?? 0])), E = [], W = [];
+      for (const f of F) { const max = (f === 'ob' ? k.b : k.s) + (v[f] || 0); if (!Number.isInteger(n[f]) || n[f] < 0) E.push({ f, m: 'Enter a whole number.' }); else if (n[f] > max) E.push({ f, m: `Only ${oldWords(f === 'os' ? max : 0, f === 'ob' ? max : 0) || 'none'} are available.`, hi: `पुराने स्टॉक में सिर्फ ${nf(max)} हैं।` }); }
+      if (!F.length) E.push({ f: 'ob', m: 'No old stock is left.' }); if (!E.length && F.every(f => !n[f]) && !v.ob && !v.os) E.push({ f: F[0], m: 'Enter boxes or sheets.' });
+      if (!E.length) { const p = broken(x.it, daysWith(ui.day, { e: { [a.id]: n } })); if (p) E.push({ f: F[0], m: p.kind === 'old' ? `There is not enough old stock on ${nice(p.date)}.` : `This does not fit the entry of ${nice(p.date)}.`, hi: `यह ${hiDate(p.date)} की एंट्री से मेल नहीं खाता।` }); }
+      if (fail(E)) { $('#warn').innerHTML = ''; st.ok = ''; return; } if (F.every(f => n[f] === (v[f] || 0))) return Promise.resolve();
+      const left = x.need.toMake + (v.ob || 0); if (ui.day < workday()) W.push({ m: `This entry is for ${nice(ui.day)}, not for today.`, hi: `यह एंट्री ${hiDate(ui.day)} की है, आज की नहीं।` }); if (n.ob > left) W.push({ m: `Only ${nf(left)} boxes are left to make. You are using ${nf(n.ob)}.`, hi: `सिर्फ ${nf(left)} बॉक्स बनाने बाकी हैं। आप ${nf(n.ob)} ले रहे हैं।` });
+      if (ask2(st, JSON.stringify(n), W)) return; return send(ui.day, { e: { [a.id]: direct(ui.day) && (v.ob || v.os) ? { ...n, ...hist(was) } : n } }, raw('why')); },
+    del: a => { const patch = { e: { [a.id]: { ob: null, os: null } } }, p = broken(S.items.get(S.orders.get(a.id).item), daysWith(ui.day, patch)); if (p) { toast(`Cannot delete. The entry of ${nice(p.date)} needs this stock.`); return; } return remove(ui.day, patch); } },
+  /* Old stock added on the order itself, before 2 Jan 2027. It can only be removed. */
+  oldstock: {
     del: a => { const [id, k] = a.id.split('|'), x = findOrder(id), p = broken(x.it, days(), orders().map(o => o.id === id ? merge(o, { take: { [k]: null } }) : o)); if (p) { toast(`Cannot remove. The entry of ${nice(p.date)} needs this stock.`); return; } return put('orders', id, { take: { [k]: null } }); } },
   made: part('made', a => { const x = findOrder(a.id), v = entryOf(x, ui.day), now = f => `<button type="button" class="now" data-do="now" data-for="${f}">Now / अभी</button>`; return `<div class="g2">${field('made', 'Sheets made', 'शीट बनी', v.made)}${field('wt', 'Weight of one sheet (g)', 'शीट का वज़न', v.wt, '', { dec: 1 })}</div><p class="small" style="margin-top:-8px">Weigh 5 full sheets before cutting and enter the average.</p>
       <div class="g2">${field('t1', 'Start time', 'शुरू', v.t1, '', { type: 'time' })}${field('t2', 'Finish time', 'खत्म', v.t2, '', { type: 'time' })}</div><div class="g2 nows">${now('t1')}${now('t2')}</div>`; }),
@@ -673,6 +713,8 @@ document.addEventListener('click', e => {
   else if (k === 'yes' || k === 'no') { b.disabled = true; Store.decide(id, b.dataset.at, k === 'yes', seen).then(() => toast(k === 'yes' ? 'Approved. The numbers are changed.' : 'Closed. The numbers stay as they were.'), x => { draw(true); toast(why(x)); }); }
   else if (k === 'takeback') Store.takeBack(id).then(() => toast('Taken back. / वापस लिया।'), x => toast(why(x)));
   else if (k === 'morechanges') { changeMax += 20; liveNow(); }
+  else if (k === 'oldtoday') { ui.day = workday(); openForm('old', { id }); }
+  else if (k === 'useold') { const { args, kind, st } = dlg; st.old = st.offer; st.ok = st.offer.ok; run(() => FORMS[kind].save(args, st), 'Saved'); }
   else if (k === 'goday') { ui.day = b.dataset.day; location.hash = 'entry'; }
   else if (k === 'sample') startSample(); else if (k === 'endsample') endSample();
   else if (k === 'prev' || k === 'next') { ui.day = shift(ui.day, k === 'prev' ? -1 : 1); draw(true); }

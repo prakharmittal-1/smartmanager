@@ -5,7 +5,7 @@ import Calc from '../public/calc.js'; // used once, to write old stock on the or
 
 const COLLECTIONS = ['parties', 'items', 'orders', 'days', 'settings', 'plans'];
 const ENTRY_MAY_WRITE = ['days', 'plans']; // the factory person enters today's numbers and picks the orders of the production sheet, nothing else; the rest goes to the owner for approval
-const PAGE = '2'; // a page opened before the last big change sends another number, and cannot save until it is loaded again
+const PAGE = '3'; // a page opened before the last big change sends another number, and cannot save until it is loaded again
 const SESSION_DAYS = 60, TRIES = 5, NAME_TRIES = 30, WAIT = 15 * 60 * 1000, MAX_DOC = 200_000;
 
 const SCHEMA = [
@@ -64,7 +64,7 @@ const failed = (db, keys) => db.batch(keys.map(([k]) => db.prepare('INSERT INTO 
 const amount = v => v === null || v === undefined || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e9);
 function checkDay(d) { // numbers must be numbers, whoever sends them
   const ok = Object.keys(d).every(k => ['e', 'c', 'x', 'raddi', 'closed'].includes(k)) && amount(d.raddi) && ['e', 'c', 'x'].every(k => d[k] === undefined || isObj(d[k]))
-    && Object.values(d.e || {}).every(v => v === null || (isObj(v) && ['made', 'wt', 'used', 'boxes', 'bad', 'wip', 'out'].every(k => amount(v[k])) && ['t1', 't2'].every(k => v[k] == null || /^(\d\d:\d\d)?$/.test(v[k]))))
+    && Object.values(d.e || {}).every(v => v === null || (isObj(v) && ['made', 'wt', 'used', 'boxes', 'bad', 'wip', 'out', 'os', 'ob'].every(k => amount(v[k])) && ['t1', 't2'].every(k => v[k] == null || /^(\d\d:\d\d)?$/.test(v[k]))))
     && Object.values(d.c || {}).every(v => v === null || (isObj(v) && amount(v.s) && amount(v.b)))
     && Object.values(d.x || {}).every(v => v === null || (isObj(v) && amount(v.amt)));
   if (!ok) throw new Refuse(400, 'bad_day');
@@ -77,7 +77,7 @@ const today = () => { const t = new Date(Date.now() + 19800e3), day = k => new D
 // A factory person may add and change today's numbers until the day is closed. Deleting, older days and saved stock counts are for the owner.
 function mayEnter(id, old, d, op) {
   if (op !== 'update') throw new Refuse(403, 'not_allowed');
-  const empties = ['e', 'x'].some(k => Object.entries(d[k] || {}).some(([i, v]) => { const was = old[k]?.[i]; return was && (v === null || ['made', 'boxes', 'bad', 'out', 'amt'].some(f => f in v && v[f] === null && was[f] != null)); }));
+  const empties = ['e', 'x'].some(k => Object.entries(d[k] || {}).some(([i, v]) => { const was = old[k]?.[i]; return was && (v === null || ['made', 'boxes', 'bad', 'out', 'os', 'ob', 'amt'].some(f => f in v && v[f] === null && was[f] != null)); }));
   if (empties || ('raddi' in d && d.raddi === null && old.raddi != null) || ('closed' in d && !d.closed) || Object.keys(d.c || {}).some(i => old.c?.[i])) throw new Refuse(403, 'needs_owner');
   if (!today().includes(id) && Object.keys(d).some(k => k !== 'closed')) throw new Refuse(403, 'needs_owner');
 }
@@ -95,6 +95,7 @@ async function write(db, user, { op, col, id, data }) {
     const next = op === 'delete' ? '{}' : JSON.stringify(op === 'update' && old && !old.deleted ? merge(JSON.parse(old.data), data) : data);
     if (next.length > MAX_DOC) throw new Refuse(413, 'too_big');
     if (col === 'days' && op !== 'delete') checkDay(JSON.parse(next));
+    if (col === 'days' && op === 'update') for (const [o, v] of Object.entries(data.e || {})) if (v && (v.ob > 0 || v.os > 0) && !(await fits(db, id, o, JSON.parse(next)))) throw new Refuse(409, 'no_old'); // never more old stock than there is, also when two people use it at once
     const [, r] = await db.batch([
       db.prepare('INSERT INTO log (at, who, op, col, id, data) SELECT ?, ?, ?, ?, ?, ? WHERE COALESCE((SELECT rev FROM docs WHERE col = ? AND id = ?), 0) = ?').bind(new Date().toISOString(), user.name, op, col, id, op === 'delete' ? old?.data ?? null : JSON.stringify(data), col, id, rev),
       db.prepare('INSERT INTO docs (col, id, data, rev, deleted) VALUES (?1, ?2, ?3, (SELECT MAX(n) FROM log), ?4) ON CONFLICT (col, id) DO UPDATE SET data = excluded.data, rev = excluded.rev, deleted = excluded.deleted WHERE docs.rev = ?5').bind(col, id, next, op === 'delete' ? 1 : 0, rev),
@@ -119,7 +120,7 @@ const getDoc = async (db, col, id) => { const d = await db.prepare('SELECT data,
 async function ask(db, user, { date, patch, why }) {
   const k = only(patch), item = k === 'raddi' ? 'all' : only(patch?.[k]), v = k === 'raddi' ? patch.raddi : patch?.[k]?.[item];
   if (!/^\d{4}-\d\d-\d\d$/.test(date) || date > today()[0] || !['e', 'x', 'raddi'].includes(k) || !/^[\w-]{1,30}$/.test(item) || (k !== 'raddi' && v !== null && !isObj(v)) || JSON.stringify(patch).length > 2000) throw new Refuse(400, 'bad_request');
-  checkDay(patch); const what = v === null ? 'del' : k !== 'e' ? 'all' : ['made', 'boxes', 'out'].find(f => f in v); if (!what) throw new Refuse(400, 'bad_request');
+  checkDay(patch); const what = v === null ? 'del' : k !== 'e' ? 'all' : ['made', 'boxes', 'out'].find(f => f in v) || ('ob' in v || 'os' in v ? 'old' : ''); if (!what) throw new Refuse(400, 'bad_request');
   const id = `${date}_${k}_${item}_${what}`, old = await getDoc(db, 'asks', id), day = await getDoc(db, 'days', date);
   return saveAsk(db, user, id, { date, patch, was: day.data ? pick(day.data, patch) : null, why: String(why ?? '').trim().slice(0, 120), who: user.name, name: user.label, at: new Date().toISOString(), state: 'wait' }, old.rev);
 }
