@@ -362,7 +362,7 @@ function attention(all) {
   return A;
 }
 const KGS = [['Sheets made', 'made', 'madeKg'], ['Boxes made', 'boxes', 'boxKg'], ['Boxes sent', 'out', 'outKg']];
-const NOTEKG = `Kg uses the sheet weight typed in Daily entry. Old stock uses the calculated sheet weight. One box = one sheet less ${Calc.WASTE_G} g wastage.`;
+const NOTEKG = `Kg uses the sheet weight typed in Daily entry. Old stock uses the calculated sheet weight. One box = the full weight of one sheet. Cutting wastage is inside it, and is weighed as raddi.`;
 function viewSummary() {
   if (!S.orders.size) return S.items.size ? viewEntry() : startCard();
   const all = inOrder(allOrders()), add = (L, k) => L.reduce((a, x) => a + x.need[k], 0), pick1 = k => all.filter(SHOW[k][1]), P = pick1('pending'), G = pick1('progress'), open = pick1('open'), next = pick1('next'), ready = pick1('dispatch').sort(byDue), W = attention(all);

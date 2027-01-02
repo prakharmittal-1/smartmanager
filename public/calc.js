@@ -32,9 +32,7 @@
   const mins = (a, b) => { const p = t => { const m = /^(\d\d):(\d\d)/.exec(t || ''); return m ? m[1] * 60 + +m[2] : null; }, x = p(a), y = p(b); return x === null || y === null ? null : (y - x + 1440) % 1440; };
 
   /* Weight in kg of old stock, always from the calculated sheet weight */
-  const oldKg = bk => ({ s: (Math.max(0, bk.free.s) * bk.calc) / 1000, b: (Math.max(0, bk.free.b) * boxWeight(bk.calc)) / 1000 });
-  /* One box in g: the sheet it is made from, less the expected wastage */
-  const boxWeight = sheet => Math.max(0, sheet - WASTE_G);
+  const oldKg = bk => ({ s: (Math.max(0, bk.free.s) * bk.calc) / 1000, b: (Math.max(0, bk.free.b) * bk.calc) / 1000 });
   /* Average weight of [how many, weight of one] */
   const mix = (...L) => { const P = L.filter(([k]) => k > 0), k = P.reduce((a, p) => a + p[0], 0); return k ? P.reduce((a, p) => a + p[0] * p[1], 0) / k : 0; };
   const KEYS = ['made', 'cons', 'boxes', 'out', 'expd', 'waste', 'expKg', 'usedKg', 'wasteKg', 'heavyKg', 'scrapKg', 'madeKg', 'boxKg', 'outKg', 'mins'];
@@ -71,7 +69,7 @@
         t.s = s0 + made + add.s - cons; t.b = b0 + boxes + add.b - out; t.out += out; t.boxes += boxes; t.fs += add.s; t.fb += add.b;
         const r = { date, order: t.o.id, has, made, boxes, out, fs: add.s, fb: add.b, ds: 0, db: 0, wt: n(v.wt) || null, aw, cons, expd: boxes, waste, s0, s1: t.s, b0, b1: t.b, make0, make1: goal(t), send0, send1: n(t.o.qty) - t.out,
           expKg: (boxes * calc) / 1000, usedKg: (cons * aw) / 1000, wasteKg: (waste * calc) / 1000, heavyKg: (cons * (aw - calc)) / 1000, scrapKg: (waste * aw) / 1000, /* scrapKg: what the spoiled sheets weigh */
-          madeKg: (made * aw) / 1000, boxKg: (boxes * boxWeight(t.gs)) / 1000, outKg: (out * boxWeight(t.gb)) / 1000, /* production and dispatch in kg */
+          madeKg: (made * aw) / 1000, boxKg: (boxes * t.gs) / 1000, outKg: (out * t.gb) / 1000, /* production and dispatch in kg. A box counts as its full sheet: the 12 g is in the raddi */
           t1: v.t1 || '', t2: v.t2 || '', mins: mins(v.t1, v.t2) || 0 };
         t.rows.push(r); today.set(t.o.id, r); return r;
       };
