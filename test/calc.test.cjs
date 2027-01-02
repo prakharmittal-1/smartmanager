@@ -41,6 +41,13 @@ A.equal(C.problem(C.book(it5,[K],use(0,31,0))).kind,'old');
  A.match(c({out:31,ob:31},'sent').errors[0].m,/not enough old stock/);
  // stock used on a later day cannot be used again on an earlier one
  A.match(c({out:25,ob:25},'sent',[W,{date:'2026-12-26',e:{k:{ob:10,out:10}}}]).errors[0].m,/not enough old stock on 2026-12-26/);}
+// kg: production and dispatch use the weight typed in Daily entry, old stock uses the calculated weight
+{const i={...it,s0:100,b0:100},c=C.sheetWeight(i),g=c-12,e=(date,v)=>({date,e:{k:v}}),run=(...D)=>C.book(i,[K],D).orders.get('k').rows;let r;
+ [r]=run(e('2026-12-24',{out:60,ob:60}));near(r.outKg,60*g/1000,1e-9); // only old boxes
+ [r]=run(e('2026-12-24',{made:100,wt:300,boxes:100,bad:0,out:200,ob:100}));near(r.madeKg,30,1e-9);near(r.boxKg,28.8,1e-9);near(r.outKg,28.8+100*g/1000,1e-9); // both
+ [r]=run(e('2026-12-24',{boxes:50,bad:0,os:50}));near(r.boxKg,50*g/1000,1e-9); // boxes from old sheets
+ r=run(e('2026-12-24',{made:100,wt:300,boxes:100,bad:0}),e('2026-12-25',{made:50,wt:200}),e('2026-12-26',{out:100}));near(r[2].outKg,28.8,1e-9); // sent later: the weight when it was made
+ const b=C.book(i,[K],[e('2026-12-24',{made:10,wt:300})]);near(C.oldKg(b).s,100*c/1000,1e-9);near(C.oldKg(b).b,100*g/1000,1e-9);}
 // Manan's order: 3,000 boxes of old stock used and sent on the same day, after the day is over
 {const o={id:'z',item:'a',qty:3000,date:'2026-12-31'},i={...it,b0:7084},late={...o,take:{x:{date:'2027-01-02',s:0,b:3000}}};
  A.deepEqual(C.check(i,[late],[],'2026-12-31','z',{out:3000},{},'sent').short,{s:0,b:3000});

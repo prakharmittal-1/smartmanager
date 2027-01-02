@@ -31,8 +31,12 @@
   /* Minutes between two clock times. A finish before the start means the job ran past midnight. */
   const mins = (a, b) => { const p = t => { const m = /^(\d\d):(\d\d)/.exec(t || ''); return m ? m[1] * 60 + +m[2] : null; }, x = p(a), y = p(b); return x === null || y === null ? null : (y - x + 1440) % 1440; };
 
+  /* Weight in kg of old stock, always from the calculated sheet weight */
+  const oldKg = bk => ({ s: (Math.max(0, bk.free.s) * bk.calc) / 1000, b: (Math.max(0, bk.free.b) * boxWeight(bk.calc)) / 1000 });
   /* One box in g: the sheet it is made from, less the expected wastage */
   const boxWeight = sheet => Math.max(0, sheet - WASTE_G);
+  /* Average weight of [how many, weight of one] */
+  const mix = (...L) => { const P = L.filter(([k]) => k > 0), k = P.reduce((a, p) => a + p[0], 0); return k ? P.reduce((a, p) => a + p[0] * p[1], 0) / k : 0; };
   const KEYS = ['made', 'cons', 'boxes', 'out', 'expd', 'waste', 'expKg', 'usedKg', 'wasteKg', 'heavyKg', 'scrapKg', 'madeKg', 'boxKg', 'outKg', 'mins'];
   const byDate = (x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
   /* Old stock added on the order itself. This is how it was kept before 2 Jan 2027. Now it is in the day's entry, as os and ob. */
@@ -47,7 +51,7 @@
      os and ob in the entry of the day, or order.take = {id: {date, s, b}} from before 2 Jan 2027. */
   function book(it, orders, days) {
     const calc = sheetWeight(it), mine = orders.filter(o => o.item === it.id).sort((x, y) => byDate(x, y) || (x.id < y.id ? -1 : 1));
-    const O = new Map(mine.map(o => [o.id, { o, rows: [], s: 0, b: 0, left: 0, out: 0, boxes: 0, fs: 0, fb: 0, leftS: 0, leftB: 0, end: '' }])), rows = [], used = o => days.filter(d => d.e && d.e[o.id] && (n(d.e[o.id].os) || n(d.e[o.id].ob))).map(d => ({ date: d.date, s: n(d.e[o.id].os), b: n(d.e[o.id].ob) })),
+    const O = new Map(mine.map(o => [o.id, { o, rows: [], s: 0, b: 0, left: 0, out: 0, boxes: 0, fs: 0, fb: 0, leftS: 0, leftB: 0, gs: 0, gb: 0, end: '' }])), rows = [], used = o => days.filter(d => d.e && d.e[o.id] && (n(d.e[o.id].os) || n(d.e[o.id].ob))).map(d => ({ date: d.date, s: n(d.e[o.id].os), b: n(d.e[o.id].ob) })),
       takes = mine.flatMap(o => [...taken(o), ...used(o)].map(x => ({ ...x, t: O.get(o.id) })));
     const free = { s: n(it.s0), b: n(it.b0) }, D = new Map(days.map(d => [d.date, d])); let last = null;
     const all = k => free[k] + [...O.values()].reduce((a, t) => a + t[k], 0), goal = t => Math.max(0, n(t.o.qty) - t.boxes - t.fb);
@@ -62,10 +66,12 @@
         if (!isNum(v.bad) && (isNum(v.used) || isNum(v.wip))) { const left = isNum(v.wip) ? v.wip : 0; waste = t.left + n(v.used) - left - boxes; t.left = left; } /* an old entry: what was neither a box nor still in process was waste */
         else if (isNum(v.bad)) t.left = 0;
         const cons = boxes + waste, aw = n(v.wt) || last || calc;
+        /* gs: what one sheet of this order weighs, as entered in Daily entry. gb: the sheet weight behind one box. Old stock comes in at the calculated weight, and the two are averaged. */
+        t.gs = mix([s0, t.gs], [made, aw], [add.s, calc]) || aw; t.gb = mix([b0, t.gb], [boxes, t.gs], [add.b, calc]) || t.gs;
         t.s = s0 + made + add.s - cons; t.b = b0 + boxes + add.b - out; t.out += out; t.boxes += boxes; t.fs += add.s; t.fb += add.b;
         const r = { date, order: t.o.id, has, made, boxes, out, fs: add.s, fb: add.b, ds: 0, db: 0, wt: n(v.wt) || null, aw, cons, expd: boxes, waste, s0, s1: t.s, b0, b1: t.b, make0, make1: goal(t), send0, send1: n(t.o.qty) - t.out,
           expKg: (boxes * calc) / 1000, usedKg: (cons * aw) / 1000, wasteKg: (waste * calc) / 1000, heavyKg: (cons * (aw - calc)) / 1000, scrapKg: (waste * aw) / 1000, /* scrapKg: what the spoiled sheets weigh */
-          madeKg: (made * aw) / 1000, boxKg: (boxes * boxWeight(aw)) / 1000, outKg: (out * boxWeight(aw)) / 1000, /* production and dispatch in kg, with the sheet weight that was entered */
+          madeKg: (made * aw) / 1000, boxKg: (boxes * boxWeight(t.gs)) / 1000, outKg: (out * boxWeight(t.gb)) / 1000, /* production and dispatch in kg */
           t1: v.t1 || '', t2: v.t2 || '', mins: mins(v.t1, v.t2) || 0 };
         t.rows.push(r); today.set(t.o.id, r); return r;
       };
@@ -89,6 +95,7 @@
       }
       for (const { t, s, b } of late) {
         const r = today.get(t.o.id) || line(t); free.s -= s; free.b -= b; if (free.s < 0 || free.b < 0) R.low = true;
+        t.gs = mix([t.s, t.gs], [s, calc]) || t.gs; t.gb = mix([t.b, t.gb], [b, calc]) || t.gb;
         t.s += s; t.b += b; t.fs += s; t.fb += b; r.fs += s; r.fb += b; r.s1 += s; r.b1 += b; r.make1 = goal(t);
       }
       R.s = all('s'); R.b = all('b'); R.freeS = free.s; R.freeB = free.b; rows.push(R);
@@ -235,6 +242,6 @@
     return { errors, warns, row, short: { s: Math.max(0, -sheets), b: Math.max(0, -boxes) } }; /* short: what is missing to save these numbers */
   }
 
-  const api = { sheetSize, readSize, showSize, inSut, SUT, JOINT, PLY, WAVE, layers, paperArea, sheetWeight, mins, book, problem, oldStock, convert, taken, total, pct, byGsm, gsmName, wastage, WASTE_G, finished, runningOn, upcoming, toMakeOn, needs, check, LIMITS, FIELDS, PARTS };
+  const api = { sheetSize, readSize, showSize, inSut, SUT, JOINT, PLY, WAVE, layers, paperArea, sheetWeight, mins, book, problem, oldStock, oldKg, convert, taken, total, pct, byGsm, gsmName, wastage, WASTE_G, finished, runningOn, upcoming, toMakeOn, needs, check, LIMITS, FIELDS, PARTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Calc = api;
 })(typeof window !== 'undefined' ? window : globalThis);

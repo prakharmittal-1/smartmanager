@@ -362,17 +362,17 @@ function attention(all) {
   return A;
 }
 const KGS = [['Sheets made', 'made', 'madeKg'], ['Boxes made', 'boxes', 'boxKg'], ['Boxes sent', 'out', 'outKg']];
-const NOTEKG = `Sheets in kg = sheets × weight of one sheet as weighed. Boxes in kg = boxes × (weight of one sheet less ${Calc.WASTE_G} g wastage).`;
+const NOTEKG = `Kg uses the sheet weight typed in Daily entry. Old stock uses the calculated sheet weight. One box = one sheet less ${Calc.WASTE_G} g wastage.`;
 function viewSummary() {
   if (!S.orders.size) return S.items.size ? viewEntry() : startCard();
   const all = inOrder(allOrders()), add = (L, k) => L.reduce((a, x) => a + x.need[k], 0), pick1 = k => all.filter(SHOW[k][1]), P = pick1('pending'), G = pick1('progress'), open = pick1('open'), next = pick1('next'), ready = pick1('dispatch').sort(byDue), W = attention(all);
-  const F = items('', true).map(it => bookOf(it).free), oldS = F.reduce((a, f) => a + f.s, 0), oldB = F.reduce((a, f) => a + f.b, 0), wd = workday(), last = days().filter(d => d.date < wd && live(d.e).length).map(d => d.date).sort().at(-1);
+  const F = items('', true).map(it => bookOf(it).free), oldK = items('', true).map(it => Calc.oldKg(bookOf(it))).reduce((a, k) => ({ s: a.s + k.s, b: a.b + k.b }), { s: 0, b: 0 }), oldS = F.reduce((a, f) => a + f.s, 0), oldB = F.reduce((a, f) => a + f.b, 0), wd = workday(), last = days().filter(d => d.date < wd && live(d.e).length).map(d => d.date).sort().at(-1);
   const cols = [['Today', wd, wd], ...(last ? [[nice(last), last, last]] : []), ['This month', wd.slice(0, 8) + '01', wd]], T = cols.map(([, a, z]) => Calc.total(orderRowsIn(a, z).flatMap(x => x.rows)));
   const big = (k, title, n, text) => `<button class="sumcard" data-do="olist" data-id="${k}" data-jump="1" aria-pressed="${ui.olist === k}"><b>${nf(n)}</b><span>${title}</span><i>${text}</i></button>`;
   const L = shown(all), late = x => lateBy(x) ? 'loss' : '', sum = k => L.reduce((a, x) => a + (x.done ? 0 : x.need[k]), 0);
   return `<div class="row between"><div><h2>Production summary</h2><p class="sub">All parties, ${new Date().toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}.</p></div><div class="row noprint"><button data-do="print">Print</button><button data-do="csv">Download for Excel</button></div></div>
     <div class="sumcards">${big('pending', 'Pending orders', P.length, `${nf(add(P, 'toMake'))} boxes to make`)}${big('progress', 'Orders in progress', G.length, `${nf(add(G, 'toMake'))} boxes to make`)}${big('open', 'Boxes to make', add(open, 'toMake'), `${nf(add(open, 'short'))} sheets to make`)}${big('dispatch', 'Boxes ready to send', add(open, 'ready'), `${nf(add(open, 'pending'))} boxes to send in all`)}</div>
-    <p class="small" style="margin-top:8px">Old stock, not in any order: <b>${nf(oldB)} boxes</b> and <b>${nf(oldS)} sheets</b>.${next.length ? ` Upcoming, not counted yet: <b>${plural(next.length, 'order')}, ${nf(add(next, 'toMake'))} boxes</b>.` : ''}</p>
+    <p class="small" style="margin-top:8px">Old stock, not in any order: <b>${nf(oldB)} boxes</b> (${kg(oldK.b)}) and <b>${nf(oldS)} sheets</b> (${kg(oldK.s)}).${next.length ? ` Upcoming, not counted yet: <b>${plural(next.length, 'order')}, ${nf(add(next, 'toMake'))} boxes</b>.` : ''}</p>
     ${W.length ? `<section><h2>Needs attention</h2><ul class="alerts" style="margin:12px 0 0">${W.map(x => `<li>${x}</li>`).join('')}</ul></section>` : ''}
     <div class="two" style="margin-top:32px"><section style="margin:0"><h2>Work done</h2>${table(['', ...cols.map(c => c[0])], [...KGS, ['Spoiled sheets', 'waste', 'scrapKg']].map(([n, k, w]) => [n, ...T.map(t => `${nf(t[k])}<span class="small">${t[k] ? kg(t[w]) : ''}</span>`)]), 'flow')}<p class="small">${NOTEKG}</p></section>
       <section style="margin:0"><h2>To be dispatched</h2>${ready.length ? table(['Order', 'Boxes ready', 'Delivery'], ready.map(x => [nameCell(x.it), [nf(x.need.ready), 'need'], [x.o.due ? nice(x.o.due) : 'No date', late(x)]]), 'flow') : '<p class="sub">No boxes are waiting to be sent.</p>'}</section>
@@ -396,7 +396,7 @@ function stockItems(F) {
     <p class="small">Sheets to make = boxes to make less sheets ready in each order. Old stock is left over from finished orders, or opening stock. It is counted for an order only after it is used for that order in Daily entry.</p>` : '<p class="sub">No items yet.</p>';
 }
 function stockNow(list, factory) {
-  const F = figures(list), add = R => R.reduce((t, f) => ({ s: t.s + f.led.s, kg: t.kg + f.led.s * (f.led.wt ?? f.led.calc) / 1000, b: t.b + f.led.b, send: t.send + f.need.pending, short: t.short + f.need.short }), { s: 0, kg: 0, b: 0, send: 0, short: 0 });
+  const F = figures(list), add = R => R.reduce((t, f) => ({ s: t.s + f.led.s, kg: t.kg + (f.led.s - f.led.free.s) * (f.led.wt ?? f.led.calc) / 1000 + Calc.oldKg(f.led).s, b: t.b + f.led.b, send: t.send + f.need.pending, short: t.short + f.need.short }), { s: 0, kg: 0, b: 0, send: 0, short: 0 });
   const T = add(F), last = days().filter(d => live(d.e).length || live(d.c).length).map(d => d.date).sort().at(-1), by = new Map(); for (const f of F) by.set(f.it.party, [...(by.get(f.it.party) || []), f]);
   const line = (name, t, k = '') => [name, t.s, t.b, t.send].map((v, i) => [i ? nf(v) : v, k]);
   const rows = [...by].sort((x, y) => pname(x[0]).localeCompare(pname(y[0]))).map(([id, R]) => line(`<button class="text" data-do="stockof" data-id="${esc(id)}">${esc(pname(id))}</button>`, add(R))); if (rows.length > 1) rows.push(line('Total', T, 'need'));
