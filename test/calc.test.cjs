@@ -18,7 +18,7 @@ let b=C.book(it,[K],D),t=b.orders.get('k'),R=t.rows;
 A.deepEqual(R.map(r=>[r.s0,r.made,r.boxes,r.waste,r.s1]),[[0,700,400,30,270],[270,380,380,30,240],[240,0,0,0,240],[240,0,220,20,0]]);
 A.deepEqual(R.map(r=>[r.b0,r.boxes,r.out,r.b1]),[[0,400,0,400],[400,380,500,280],[280,0,200,80],[80,220,300,0]]);
 A.deepEqual(R.map(r=>[r.make0,r.make1]),[[1000,600],[600,220],[220,220],[220,0]]);A.deepEqual(R.map(r=>[r.send0,r.send1]),[[1000,1000],[1000,500],[500,300],[300,0]]);
-let T=C.total(R);A.equal(T.made,T.boxes+T.waste+t.leftS);A.equal(T.waste,80);near(T.scrapKg*1000,80*225,1e-6);near(T.wasteKg+T.heavyKg,T.lossKg,1e-9);
+let T=C.total(R);near(T.madeKg,R.reduce((a,r)=>a+r.made*225,0)/1000,1e-6);near(T.boxKg,T.boxes*.213,1e-6);near(T.outKg,T.out*.213,1e-6);A.equal(T.made,T.boxes+T.waste+t.leftS);A.equal(T.waste,80);near(T.scrapKg*1000,80*225,1e-6);near(T.wasteKg+T.heavyKg,T.lossKg,1e-9);
 A.equal(C.finished(t),'2026-12-28');A.ok(C.runningOn(t,'2026-12-26')&&C.runningOn(t,'2026-12-28')&&!C.runningOn(t,'2026-12-29')&&!C.runningOn(t,'2026-12-23'));
 // entries saved before 30 Dec 2026 have sheets used and still in process. They give the same boxes and the same waste, and the sheets in process count as sheets of the order
 const old=[{date:'2026-12-24',e:{k:{made:700,wt:225,used:600,boxes:400,wip:170,out:0}}},{date:'2026-12-25',e:{k:{made:380,wt:225,used:300,boxes:380,wip:60,out:500}}},{date:'2026-12-27',e:{k:{out:200}}},{date:'2026-12-28',e:{k:{used:180,boxes:220,wip:0,out:300}}}];

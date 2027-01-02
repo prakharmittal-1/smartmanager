@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "wrangler dev",
-    "test": "node test/calc.test.cjs && node --test test/api.test.mjs",
+    "test": "node --check public/app.js && node --check public/store.js && node test/calc.test.cjs && node --test test/api.test.mjs",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {

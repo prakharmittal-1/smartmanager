@@ -17,6 +17,7 @@ The owner named it **Paper Packers ERP** and gave the logo on 30 Dec 2026. Use t
 - **Daily entry has three small forms for each order** (agreed 30 Dec 2026): sheets made (with weight and time), boxes made (with spoiled sheets), boxes sent. Sheets used and still in process are no longer asked.
 - **Closing sheets = opening + old stock added + sheets made − boxes made − spoiled.** What is left stays in the order for the next day. Spoiled must be filled, 0 if none.
 - **Expected wastage is 12 g for each box made, the same for every GSM** (agreed 30 Dec 2026). It covers all wastage, cutting and spoiled sheets. **Real wastage is the raddi** weighed that day, which holds both. The owner compares the two at the end of the day. A day without raddi shows "Not entered" and is left out of totals. The 12 g is never added to sheets, paper or orders. It is inside the weight of the full sheet already. The factory person does not see the comparison.
+- **Production and dispatch in kg** (asked 2 Jan 2027) stand beside the numbers on the Summary, the Factory page, each party's page, the copied text and the Excel download. Sheets = sheets made × the weight entered. Boxes made and sent = boxes × (that weight − 12 g). If no weight was entered, the last one of that item is used, then the calculated one.
 - **"Spoiled sheets by GSM"** is only on the Factory page: spoiled sheets × the weight of one sheet as weighed. Different layers (140 / 105 / 105) get their own line. No limit and no red colour.
 - **Every order has its own ledger** for sheets and for boxes. It opens at 0, "boxes to make" and "boxes to send" open at the order quantity and fall to 0. Yesterday's closing is today's opening, always calculated, never typed.
 - **Old stock** is what finished orders left over, and opening stock. It goes into an order only when a person uses it, never by itself and never more than there was on that day or any later day. It lowers "boxes to make" and is never counted as boxes made. Everyone can use it (agreed 2 Jan 2027), in **Daily entry** only, so it gets the date of the entry: a notice shows on the order and in Sheets made, and when Boxes sent (or the sheets for Boxes made) is more than there is, the app offers the missing part from old stock, beside "I forgot to enter boxes made". The Production sheet shows the same notice for a ticked order; used there, it is saved on today. Older days and Delete follow the same approval rules as other entries.
@@ -32,6 +33,7 @@ The owner named it **Paper Packers ERP** and gave the logo on 30 Dec 2026. Use t
 - Store and labour expense: to be discussed later. Do not build it yet.
 
 ## Not confirmed by the owner yet
+- That a box weighs one sheet less 12 g, for production and dispatch in kg (`boxWeight` in `public/calc.js`).
 - That the wavy middle layer takes 1.5 times its length.
 
 ## Files
